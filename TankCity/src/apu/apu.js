@@ -83,10 +83,11 @@ export class APU {
     this.writePos = 0;
     this.readPos = 0;
     this.workletPort = null;
-    this.workletBatch = new Float32Array(256);
+    this.workletBatch = new Float32Array(128);
     this.workletIdx = 0;
     this.hpPrevIn = 0;
     this.hpPrevOut = 0;
+    this.lastOut = 0;
   }
 
   async initAudio() {
@@ -103,10 +104,10 @@ export class APU {
     this.gainNode = this.ctx.createGain();
     this.gainNode.gain.value = this.muted ? 0 : this.volume;
 
-    // Warm NES low-pass filter
+    // Warm NES low-pass filter (tames high-frequency noise & aliasing)
     const lp = this.ctx.createBiquadFilter();
     lp.type = "lowpass";
-    lp.frequency.value = 14000;
+    lp.frequency.value = 8000;
     lp.connect(this.gainNode);
     this.gainNode.connect(this.ctx.destination);
 
@@ -118,7 +119,7 @@ export class APU {
             constructor() {
               super();
               this.buf = new Float32Array(16384);
-              this.r = 0; this.w = 0;
+              this.r = 0; this.w = 0; this.last = 0;
               this.port.onmessage = (e) => {
                 const d = e.data;
                 for (let i = 0; i < d.length; i++) {
@@ -130,8 +131,13 @@ export class APU {
             process(_, outputs) {
               const out = outputs[0][0];
               for (let i = 0; i < out.length; i++) {
-                if (this.r !== this.w) { out[i] = this.buf[this.r]; this.r = (this.r + 1) & 16383; }
-                else { out[i] = 0; }
+                if (this.r !== this.w) {
+                  this.last = this.buf[this.r];
+                  this.r = (this.r + 1) & 16383;
+                } else {
+                  this.last *= 0.995;
+                }
+                out[i] = this.last;
               }
               return true;
             }
@@ -155,11 +161,12 @@ export class APU {
       const out = e.outputBuffer.getChannelData(0);
       for (let i = 0; i < out.length; i++) {
         if (this.readPos !== this.writePos) {
-          out[i] = this.buffer[this.readPos];
+          this.lastOut = this.buffer[this.readPos];
           this.readPos = (this.readPos + 1) & 8191;
         } else {
-          out[i] = 0;
+          this.lastOut *= 0.995;
         }
+        out[i] = this.lastOut;
       }
     };
     this.node.connect(lp);
@@ -351,9 +358,16 @@ export class APU {
     }
 
     this.cycleAcc += cpuCycles;
+    const subCycles = this.cyclesPerSample * 0.25;
     while (this.cycleAcc >= this.cyclesPerSample) {
       this.cycleAcc -= this.cyclesPerSample;
-      const raw = this.mixSample(this.cyclesPerSample);
+      // 4x oversampling anti-aliasing boxcar filter
+      const raw = (
+        this.mixSample(subCycles) +
+        this.mixSample(subCycles) +
+        this.mixSample(subCycles) +
+        this.mixSample(subCycles)
+      ) * 0.25;
       // High-pass DC blocker
       const out = raw - this.hpPrevIn + 0.995 * this.hpPrevOut;
       this.hpPrevIn = raw;
@@ -380,7 +394,7 @@ export class APU {
 
     if (this.pulse1.enabled && this.pulse1.len > 0 && this.pulse1.period >= 8 && this.pulse1.period <= 0x7FF) {
       this.pulse1.timer -= dtCycles * 0.5;
-      if (this.pulse1.timer <= 0) {
+      while (this.pulse1.timer <= 0) {
         this.pulse1.timer += this.pulse1.period + 1;
         this.pulse1.phase = (this.pulse1.phase + 1) & 7;
       }
@@ -391,7 +405,7 @@ export class APU {
 
     if (this.pulse2.enabled && this.pulse2.len > 0 && this.pulse2.period >= 8 && this.pulse2.period <= 0x7FF) {
       this.pulse2.timer -= dtCycles * 0.5;
-      if (this.pulse2.timer <= 0) {
+      while (this.pulse2.timer <= 0) {
         this.pulse2.timer += this.pulse2.period + 1;
         this.pulse2.phase = (this.pulse2.phase + 1) & 7;
       }
@@ -402,7 +416,7 @@ export class APU {
 
     if (this.tri.enabled && this.tri.len > 0 && this.tri.linear > 0 && this.tri.period >= 2) {
       this.tri.timer -= dtCycles;
-      if (this.tri.timer <= 0) {
+      while (this.tri.timer <= 0) {
         this.tri.timer += this.tri.period + 1;
         this.tri.phase = (this.tri.phase + 1) & 31;
       }
@@ -411,7 +425,7 @@ export class APU {
 
     if (this.noise.enabled && this.noise.len > 0) {
       this.noise.timer -= dtCycles;
-      if (this.noise.timer <= 0) {
+      while (this.noise.timer <= 0) {
         this.noise.timer += this.noise.period;
         const bit = this.noise.mode ? 6 : 1;
         const fb = (this.noise.shift & 1) ^ ((this.noise.shift >> bit) & 1);
