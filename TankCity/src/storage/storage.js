@@ -1,14 +1,24 @@
-// Persistent Storage Cache & Scoreboard Sync for TankCity
-// - Caches user-supplied .nes ROM in IndexedDB
-// - Strictly excludes cheated runs from scoreboard
+// Persistent Storage Cache & Two-Way Offline-to-Global Supabase Leaderboard Sync
+// - Strictly excludes cheated runs from both local and global scoreboards
 // - Tracks and displays score date & time (updated_at ISO 8601)
+// - Auto-recovers clean offline localStorage scores to Supabase on boot/reconnect
+
+const SUPABASE_URL = "https://xiixeznkfzhntwdaxosz.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_qIOgK3V7fx4WBv-VnWHcJg_bySkrX4X";
 
 const DB_NAME = "TankCityDB";
 const STORE_NAME = "roms";
 const KEY_NAME = "tc_player_name";
 const KEY_SCORES = "tc_scoreboard";
+const KEY_UNSYNCED = "tc_unsynced_scores";
 const KEY_KEYS = "tc_keybindings";
 const KEY_LAYOUT = "tc_layout";
+
+const SB_HEADERS = {
+  apikey: SUPABASE_ANON_KEY,
+  Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+  "Content-Type": "application/json",
+};
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -102,19 +112,124 @@ export function getScoreboard() {
   return mergeScores(readJsonList(KEY_SCORES));
 }
 
-export async function fetchGlobalScores() {
-  return { online: false, scores: getScoreboard() };
+function queueUnsyncedScore(entry) {
+  const queue = mergeScores(readJsonList(KEY_UNSYNCED), [entry]);
+  writeJsonList(KEY_UNSYNCED, queue);
 }
 
-export function recordScore(name, score, stage, cheated = false, _onUpdate = null) {
+async function postScoreRpc(entry) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_tankcity_score`, {
+    method: "POST",
+    headers: SB_HEADERS,
+    body: JSON.stringify({
+      p_name: entry.name,
+      p_score: entry.score,
+      p_stage: entry.stage || 1,
+      p_cheated: false,
+    }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const scores = await res.json();
+  return Array.isArray(scores) ? scores : null;
+}
+
+let syncingOffline = false;
+
+export async function fetchGlobalScores() {
+  const localBoard = getScoreboard();
+  const unsynced = mergeScores(readJsonList(KEY_UNSYNCED));
+  const localCandidates = mergeScores(localBoard, unsynced);
+
+  if (typeof fetch !== "function") {
+    return { online: false, scores: localCandidates };
+  }
+
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/tankcity_scores?select=name,score,stage,updated_at&cheated=eq.false&order=score.desc,updated_at.asc&limit=10`,
+      { headers: SB_HEADERS }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    let remoteScores = await res.json();
+    if (!Array.isArray(remoteScores)) remoteScores = [];
+
+    if (!syncingOffline && localCandidates.length > 0) {
+      syncingOffline = true;
+      try {
+        const remoteMap = new Map(remoteScores.map((r) => [String(r.name).toUpperCase(), Number(r.score) || 0]));
+        const minTop10 = remoteScores.length >= 10 ? (Number(remoteScores[remoteScores.length - 1].score) || 0) : 0;
+        const stillUnsynced = [];
+
+        for (const cand of localCandidates) {
+          if (cand.score <= 0 || cand.score % 100 !== 0) continue;
+          const remoteBest = remoteMap.get(cand.name) || 0;
+          const qualifiesForTop10 = remoteScores.length < 10 || cand.score > minTop10;
+          if (cand.score > remoteBest && qualifiesForTop10) {
+            try {
+              const updated = await postScoreRpc(cand);
+              if (updated) remoteScores = updated;
+            } catch {
+              stillUnsynced.push(cand);
+            }
+          }
+        }
+        writeJsonList(KEY_UNSYNCED, stillUnsynced);
+      } finally {
+        syncingOffline = false;
+      }
+    }
+
+    const merged = mergeScores(remoteScores, readJsonList(KEY_UNSYNCED));
+    writeJsonList(KEY_SCORES, merged);
+    return { online: true, scores: merged };
+  } catch {
+    return { online: false, scores: localCandidates };
+  }
+}
+
+let pendingSubmit = null;
+let submitTimer = null;
+
+async function flushPendingSubmit() {
+  if (!pendingSubmit) return;
+  const payload = pendingSubmit;
+  pendingSubmit = null;
+
+  if (typeof fetch !== "function") return;
+  try {
+    const remoteScores = await postScoreRpc(payload);
+    if (remoteScores) {
+      const remaining = mergeScores(readJsonList(KEY_UNSYNCED)).filter(
+        (u) => !(u.name === payload.name && u.score <= payload.score)
+      );
+      writeJsonList(KEY_UNSYNCED, remaining);
+      const merged = mergeScores(remoteScores, remaining);
+      writeJsonList(KEY_SCORES, merged);
+      if (payload.onUpdate) payload.onUpdate(merged, true);
+    }
+  } catch {
+    if (payload.onUpdate) payload.onUpdate(getScoreboard(), false);
+  }
+}
+
+export function recordScore(name, score, stage, cheated = false, onUpdate = null) {
   if (cheated) return getScoreboard();
+
   const cleanName = (name || "").trim().slice(0, 12).toUpperCase();
   if (!cleanName || score <= 0) return getScoreboard();
 
   const nowIso = new Date().toISOString();
   const entry = { name: cleanName, score, stage: Math.max(1, stage || 1), updated_at: nowIso };
+  queueUnsyncedScore(entry);
   const top = mergeScores(getScoreboard(), [entry]);
   writeJsonList(KEY_SCORES, top);
+
+  if (!pendingSubmit || score >= pendingSubmit.score) {
+    pendingSubmit = { ...entry, onUpdate };
+  }
+  clearTimeout(submitTimer);
+  submitTimer = setTimeout(flushPendingSubmit, 1200);
+
   return top;
 }
 

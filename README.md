@@ -4,6 +4,7 @@
 ![Platform](https://img.shields.io/badge/Platform-NES_NROM--128_(Mapper_0)-38bdf8?style=for-the-badge)
 ![Architecture](https://img.shields.io/badge/6502-Static_Recompiler-fbbf24?style=for-the-badge)
 ![ROMless](https://img.shields.io/badge/Build-100%25_ROMless-34d399?style=for-the-badge)
+![Leaderboard](https://img.shields.io/badge/Leaderboard-Supabase_RLS-3ecf8e?style=for-the-badge&logo=supabase)
 
 A **ROMless static 6502 recompiler & native HTML5 web port** for *Battle City* (NES NROM-128 / Mapper 0), featuring a hardware-accurate 2C02 PPU with 8 KB CHR-ROM, 2A03 APU synthesizer, and AZERTY/QWERTY/Gamepad support.
 
