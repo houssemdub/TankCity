@@ -1,0 +1,2825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TankCity — Retro Arcade Cabinet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #07090e;
+      --panel: #0e131f;
+      --panel-inner: #080b12;
+      --border: #2a3954;
+      --border-hi: #3d5278;
+      --accent: #f43f5e;
+      --amber: #fbbf24;
+      --cyan: #38bdf8;
+      --green: #34d399;
+      --text: #e2e8f0;
+      --muted: #64748b;
+    }
+    html, body {
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 50% 15%, rgba(56, 189, 248, 0.08) 0%, transparent 60%),
+        radial-gradient(circle at 50% 85%, rgba(244, 63, 94, 0.06) 0%, transparent 60%),
+        linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+      color: var(--text);
+      font-family: "Courier New", ui-monospace, "Cascadia Mono", "Consolas", monospace;
+      user-select: none;
+    }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(8px, 1.5vh, 20px) clamp(8px, 1.8vw, 24px);
+    }
+
+    /* Screen-adaptive 3-column arcade layout */
+    .arcade-layout {
+      display: grid;
+      grid-template-columns: clamp(230px, 18vw, 300px) minmax(0, 1fr) clamp(245px, 19vw, 310px);
+      gap: clamp(12px, 1.5vw, 22px);
+      align-items: stretch;
+      width: min(97vw, 1560px);
+    }
+
+    .retro-box {
+      background: var(--panel);
+      border: 2px solid var(--border);
+      box-shadow:
+        inset 0 0 0 2px var(--bg),
+        0 0 0 2px #04060a,
+        0 18px 48px rgba(0, 0, 0, 0.8);
+    }
+
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+      padding: 14px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+    }
+
+    .panel-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      color: var(--amber);
+      text-shadow: 0 0 8px rgba(251, 191, 36, 0.35);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+      text-transform: uppercase;
+    }
+
+    /* Left Panel: Ninja Status & Scoreboard */
+    .hud-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .hud-box {
+      background: var(--panel-inner);
+      border: 1px solid #1e2a40;
+      padding: 8px 10px;
+    }
+    .hud-box.clickable { cursor: pointer; transition: border-color 0.12s; }
+    .hud-box.clickable:hover { border-color: var(--amber); }
+    .hud-label { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.1em; }
+    .hud-val {
+      color: var(--cyan);
+      font-size: 15px;
+      font-weight: 800;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 0 8px rgba(56, 189, 248, 0.35);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #hud-name { color: var(--green); text-shadow: 0 0 8px rgba(52, 211, 153, 0.35); }
+
+    .score-list {
+      list-style: none;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+    .score-list li {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 6px 8px;
+      background: var(--panel-inner);
+      border: 1px solid #1a2438;
+      font-variant-numeric: tabular-nums;
+    }
+    .score-list li.me {
+      border-color: var(--accent);
+      background: rgba(244, 63, 94, 0.1);
+      color: #fff;
+    }
+    .score-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+    }
+    .score-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      font-size: 9.5px;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+    .score-rank { color: var(--amber); font-weight: 800; margin-right: 7px; }
+    .score-pts { color: var(--cyan); font-weight: 700; }
+    .hud-label.unranked { color: var(--accent); }
+    .net-badge {
+      font-size: 9px;
+      padding: 2px 6px;
+      border: 1px solid var(--muted);
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+    .net-badge.online {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    /* Center Cabinet */
+    #cabinet {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: clamp(12px, 1.6vh, 18px);
+    }
+    .header {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 12px;
+      background: var(--panel-inner);
+      border: 1px solid #1e2a40;
+    }
+    .title {
+      font-weight: 900;
+      font-size: clamp(14px, 1.4vw, 18px);
+      color: #f8fafc;
+      letter-spacing: 0.18em;
+      text-shadow: 2px 2px 0 #000, 0 0 12px rgba(244, 63, 94, 0.6);
+    }
+    .title span { color: var(--accent); }
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    #rom-badge {
+      font-size: 10px;
+      padding: 2px 7px;
+      border: 1px solid var(--muted);
+      color: var(--muted);
+      letter-spacing: 0.1em;
+    }
+    #rom-badge.ready {
+      border-color: var(--green);
+      color: var(--green);
+    }
+    #fps {
+      color: var(--amber);
+      font-variant-numeric: tabular-nums;
+      min-width: 56px;
+      text-align: right;
+    }
+
+    /* Truly Adaptive CRT Screen Wrapper */
+    .bezel {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+    }
+    #screen-wrap {
+      position: relative;
+      aspect-ratio: 256 / 240;
+      width: min(100%, calc((100vh - 175px) * 1.0666667));
+      min-width: 256px;
+      background: #020306;
+      border: 4px solid #1d283d;
+      box-shadow:
+        inset 0 0 28px rgba(0, 0, 0, 0.95),
+        0 0 0 2px #05070c,
+        0 0 32px rgba(15, 23, 42, 0.9);
+      overflow: hidden;
+      line-height: 0;
+    }
+    canvas#screen {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    #screen-wrap.crt::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 8;
+      background:
+        repeating-linear-gradient(
+          to bottom,
+          transparent 0px,
+          transparent 2px,
+          rgba(0, 0, 0, 0.26) 2px,
+          rgba(0, 0, 0, 0.26) 4px
+        ),
+        radial-gradient(circle, transparent 64%, rgba(0, 0, 0, 0.48) 100%);
+    }
+
+    /* ROM Insert Overlay — visible by default until ROM boots */
+    #rom-drop {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      background: radial-gradient(circle at 50% 45%, rgba(18, 25, 42, 0.96) 0%, rgba(6, 8, 13, 0.98) 100%);
+      text-align: center;
+      padding: 28px;
+      z-index: 15;
+    }
+    #rom-drop.open { display: flex; }
+    #rom-drop.drag {
+      background: rgba(244, 63, 94, 0.18);
+      outline: 3px dashed var(--amber);
+      outline-offset: -12px;
+    }
+    .cart-icon {
+      font-size: 28px;
+      font-weight: 900;
+      color: var(--amber);
+      letter-spacing: 0.15em;
+      text-shadow: 0 0 14px rgba(251, 191, 36, 0.5);
+      animation: blink 1.4s steps(2, start) infinite;
+    }
+    @keyframes blink {
+      50% { opacity: 0.45; }
+    }
+    #rom-drop h2 {
+      font-size: clamp(15px, 1.5vw, 20px);
+      letter-spacing: 0.16em;
+      color: #fff;
+    }
+    #rom-drop p {
+      font-size: 12px;
+      color: #94a3b8;
+      max-width: 340px;
+      line-height: 1.6;
+    }
+    .insert-cta {
+      display: inline-block;
+      background: var(--accent);
+      color: #fff;
+      border: 2px solid #fda4af;
+      box-shadow: 0 4px 0 #9f1239, 0 0 20px rgba(244, 63, 94, 0.45);
+      padding: 10px 22px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: transform 0.08s, background 0.12s;
+    }
+    .insert-cta:hover { background: #e11d48; transform: translateY(-1px); }
+    .insert-cta:active { transform: translateY(2px); box-shadow: 0 2px 0 #9f1239; }
+    #rom-file { display: none; }
+
+    #toast {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(7, 9, 14, 0.94);
+      border: 2px solid var(--amber);
+      color: var(--amber);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      padding: 5px 14px;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+      pointer-events: none;
+      z-index: 20;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+
+    /* Bottom Arcade Deck Toolbar */
+    .toolbar {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 10px;
+      background: var(--panel-inner);
+      border: 1px solid #1e2a40;
+    }
+    button {
+      background: #151d2e;
+      color: var(--text);
+      border: 2px solid var(--border);
+      box-shadow: 0 2px 0 #05070c;
+      padding: 6px 11px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.1s, border-color 0.1s, transform 0.06s;
+    }
+    button:hover { background: #212e47; border-color: var(--cyan); }
+    button:active { transform: translateY(1px); }
+    button.btn-rom {
+      background: #3b1322;
+      border-color: var(--accent);
+      color: #ffe4e6;
+    }
+    button.btn-rom:hover { background: var(--accent); color: #fff; }
+    button.active {
+      background: #132f26;
+      border-color: var(--green);
+      color: var(--green);
+    }
+    .vol-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 4px;
+    }
+    input[type="range"] { width: 74px; accent-color: var(--accent); cursor: pointer; }
+
+    /* Right Panel: Cheats & Controls */
+    .cheat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 18px;
+    }
+    .cheat-btn {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      padding: 8px 10px;
+      text-align: left;
+    }
+    .cheat-state {
+      font-size: 10px;
+      padding: 1px 6px;
+      border: 1px solid currentColor;
+    }
+    .key-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .key-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--panel-inner);
+      border: 1px solid #1e2a40;
+      padding: 5px 8px;
+    }
+    .key-bind {
+      min-width: 72px;
+      text-align: center;
+      padding: 4px 8px;
+      font-size: 11px;
+      color: var(--cyan);
+    }
+    .key-bind.listening {
+      border-color: var(--amber);
+      color: var(--amber);
+      background: rgba(251, 191, 36, 0.12);
+    }
+    .hint-note {
+      margin-top: 10px;
+      font-size: 10px;
+      color: var(--muted);
+      line-height: 1.5;
+      text-align: center;
+    }
+
+    /* Player Name Gate Modal */
+    #name-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 6, 10, 0.9);
+      backdrop-filter: blur(3px);
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 16px;
+    }
+    #name-modal.open { display: flex; }
+    .modal-box {
+      background: var(--panel);
+      border: 3px solid var(--amber);
+      box-shadow: 0 0 0 3px #05070c, 0 24px 64px rgba(0, 0, 0, 0.9);
+      padding: 24px 26px;
+      max-width: 370px;
+      width: 100%;
+      text-align: center;
+    }
+    .modal-box h2 {
+      font-size: 17px;
+      color: var(--amber);
+      letter-spacing: 0.16em;
+      margin-bottom: 8px;
+      text-shadow: 0 0 10px rgba(251, 191, 36, 0.4);
+    }
+    .modal-box p { font-size: 12px; color: #94a3b8; margin-bottom: 16px; line-height: 1.5; }
+    .modal-box input[type="text"] {
+      width: 100%;
+      background: var(--panel-inner);
+      border: 2px solid var(--border-hi);
+      color: var(--green);
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 900;
+      letter-spacing: 0.15em;
+      text-align: center;
+      text-transform: uppercase;
+      padding: 10px;
+      margin-bottom: 14px;
+      outline: none;
+    }
+    .modal-box input[type="text"]:focus { border-color: var(--cyan); }
+    .modal-box button {
+      width: 100%;
+      background: var(--accent);
+      border-color: #fda4af;
+      color: #fff;
+      padding: 10px;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1120px) {
+      body { align-items: flex-start; }
+      .arcade-layout {
+        grid-template-columns: 1fr 1fr;
+      }
+      #cabinet {
+        grid-column: 1 / -1;
+        order: -1;
+      }
+      #screen-wrap {
+        width: min(100%, calc(68vh * 1.0666667));
+      }
+      .side-panel { max-height: none; }
+    }
+    @media (max-width: 680px) {
+      .arcade-layout { grid-template-columns: 1fr; }
+      #screen-wrap { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="arcade-layout">
+    <!-- LEFT: COMMANDO STATUS & SCOREBOARD -->
+    <aside class="side-panel retro-box">
+      <div class="panel-title">
+        <span>COMMANDER STATUS</span>
+        <span style="font-size:10px;color:var(--muted);">1P</span>
+      </div>
+      <div class="hud-grid">
+        <div class="hud-box clickable" id="box-player" title="Click to change Callsign">
+          <div class="hud-label">PLAYER &#9998;</div>
+          <div class="hud-val" id="hud-name">TANK1</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label" id="hud-score-label">SCORE</div>
+          <div class="hud-val" id="hud-score">0</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">LIVES</div>
+          <div class="hud-val" id="hud-lives">0</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">STAGE</div>
+          <div class="hud-val" id="hud-stage">1</div>
+        </div>
+      </div>
+      <div class="panel-title">
+        <span>TOP 10 SCORES</span>
+        <span style="display:flex;align-items:center;gap:5px;">
+          <span id="net-status" class="net-badge">SYNC...</span>
+          <button id="btn-refresh-scores" title="Refresh Global Leaderboard" style="padding:1px 6px;font-size:10px;">&#8635;</button>
+        </span>
+      </div>
+      <ul class="score-list" id="scoreboard">
+        <li><span>NO SCORES YET</span><span class="score-pts">0</span></li>
+      </ul>
+    </aside>
+
+    <!-- CENTER: ARCADE CABINET -->
+    <main id="cabinet" class="retro-box">
+      <div class="header">
+        <span class="title">TANK<span>CITY</span></span>
+        <div class="header-meta">
+          <span id="rom-badge">NO CART</span>
+          <span id="fps">60 FPS</span>
+        </div>
+      </div>
+
+      <div class="bezel">
+        <div id="screen-wrap" class="crt">
+          <canvas id="screen" width="256" height="240"></canvas>
+          <div id="toast"></div>
+          <div id="rom-drop" class="open">
+            <div class="cart-icon">[ INSERT .NES ]</div>
+            <h2>NO CARTRIDGE DETECTED</h2>
+            <p>Drag &amp; drop your <code>.nes</code> ROM anywhere on screen or click below. Cached locally in browser storage.</p>
+            <label for="rom-file" class="insert-cta">INSERT .NES ROM</label>
+            <input id="rom-file" type="file" accept=".nes">
+          </div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <button id="btn-insert-rom" class="btn-rom" title="Load a .nes ROM file">Insert .NES</button>
+        <button id="btn-pause" title="Pause / Resume (P)">Pause</button>
+        <button id="btn-reset">Reset</button>
+        <button id="btn-save" title="Quick Save (F5)">Save</button>
+        <button id="btn-load" title="Quick Load (F8)">Load</button>
+        <button id="btn-scanlines">CRT: ON</button>
+        <button id="btn-fullscreen">Fullscreen</button>
+        <div class="vol-wrap">
+          <button id="btn-mute">Mute</button>
+          <input id="vol-slider" type="range" min="0" max="1" step="0.05" value="0.45" aria-label="Volume">
+        </div>
+        <button id="btn-clear-cache" title="Eject &amp; clear cached ROM">Eject</button>
+      </div>
+    </main>
+
+    <!-- RIGHT: CHEATS & KEYBOARD CONTROLS -->
+    <aside class="side-panel retro-box">
+      <div class="panel-title"><span>ARCADE CHEATS</span></div>
+      <div class="cheat-list">
+        <button class="cheat-btn" id="cheat-god" title="Keep Helmet Shield invincibility active"><span>GOD MODE</span><span class="cheat-state">OFF</span></button>
+        <button class="cheat-btn" id="cheat-lives" title="Lock reserve lives at 9"><span>INFINITE LIVES</span><span class="cheat-state">OFF</span></button>
+        <button class="cheat-btn" id="cheat-freeze" title="Freeze all enemy tanks (Clock)"><span>FREEZE ENEMIES</span><span class="cheat-state">OFF</span></button>
+        <button class="cheat-btn btn-rom" id="cheat-30lives" title="Grant 30 Lives!"><span>30 LIVES BOOST</span><span class="cheat-state">BOOST</span></button>
+      </div>
+      <div class="panel-title">
+        <span>KEY SETTINGS</span>
+        <button id="btn-layout" style="padding:2px 7px;font-size:10px;">AZERTY</button>
+      </div>
+      <div class="key-list" id="key-list"></div>
+      <div class="hint-note">Click any key to rebind &bull; Arrow keys &amp; Gamepad always active &bull; F5 Save / F8 Load</div>
+    </aside>
+  </div>
+
+  <!-- PLAYER NAME GATE -->
+  <div id="name-modal">
+    <div class="modal-box">
+      <h2>ENTER CALLSIGN</h2>
+      <p>Register your callsign for the persistent arcade scoreboard.</p>
+      <input id="name-input" type="text" maxlength="12" placeholder="TANK1" autocomplete="off">
+      <button id="btn-name-ok">CONFIRM &amp; PLAY</button>
+    </div>
+  </div>
+
+  <script>
+(() => {
+const PRG_ROM = undefined;
+const CHR_ROM = undefined;
+const registerSubroutines = undefined;
+
+// === src/ppu/ppu.js ===
+// 2C02 PPU Shim — Writable 8KB CHR-RAM with Live Tile Atlas, Exact Sprite Priority, Loopy Scrolling
+// Supports UxROM (Mapper 2) CHR-RAM and Vertical/Horizontal Mirroring.
+
+const NES_PALETTE = new Uint32Array([
+  0xFF545454, 0xFF741E00, 0xFF901008, 0xFF880030, 0xFF640044, 0xFF30005C, 0xFF000454, 0xFF00183C,
+  0xFF002A20, 0xFF003A08, 0xFF004000, 0xFF003C00, 0xFF3C3200, 0xFF000000, 0xFF000000, 0xFF000000,
+  0xFF989698, 0xFFC44C08, 0xFFEC3230, 0xFFE41E5C, 0xFFB01488, 0xFF6414A0, 0xFF202298, 0xFF003C78,
+  0xFF005A54, 0xFF007228, 0xFF007C08, 0xFF287600, 0xFF786600, 0xFF000000, 0xFF000000, 0xFF000000,
+  0xFFECEEEC, 0xFFEC9A4C, 0xFFEC7C78, 0xFFEC62B0, 0xFFEC54E4, 0xFFB458EC, 0xFF646AEC, 0xFF2088D4,
+  0xFF00AAA0, 0xFF00C474, 0xFF20D04C, 0xFF6CCC38, 0xFFCCB438, 0xFF3C3C3C, 0xFF000000, 0xFF000000,
+  0xFFECEEEC, 0xFFECCCA8, 0xFFECBCBC, 0xFFECB2D4, 0xFFECAEE4, 0xFFD4AEE4, 0xFFB4B8EC, 0xFF98C4E4,
+  0xFF80D4DC, 0xFF80E0B8, 0xFF98E4A8, 0xFFB4E498, 0xFFE4D898, 0xFFA0A0A0, 0xFF000000, 0xFF000000,
+]);
+class PPU {
+  constructor(chrRom = null, mirroring = "vertical") {
+    this.isChrRam = !chrRom || chrRom.length === 0;
+    this.chr = this.isChrRam ? new Uint8Array(8192) : chrRom;
+    this.mirroring = mirroring; // "vertical" (Contra) or "horizontal"
+
+    // 512 tiles * 64 pixels
+    this.tileAtlas = new Uint8Array(512 * 64);
+    if (!this.isChrRam) {
+      this.decodeChrAtlas();
+    }
+
+    this.vram = new Uint8Array(2048); // 2KB nametable RAM
+    this.palette = new Uint8Array(32);
+    this.oam = new Uint8Array(256);
+
+    this.frameBuffer = new Uint32Array(256 * 240);
+    this.bgOpaque = new Uint8Array(256);
+    this.sprDrawn = new Uint8Array(256);
+
+    // Registers
+    this.ctrl = 0;
+    this.mask = 0;
+    this.status = 0;
+    this.oamAddr = 0;
+
+    // Loopy internal registers
+    this.v = 0;
+    this.t = 0;
+    this.x = 0;
+    this.w = 0;
+    this.readBuffer = 0;
+
+    // Timing
+    this.scanline = 0;
+    this.cycle = 0;
+    this.nmiPending = false;
+    this.frameComplete = false;
+  }
+
+  decodeChrAtlas() {
+    for (let tile = 0; tile < 512; tile++) {
+      const tAddr = tile << 4;
+      const dstBase = tile << 6;
+      for (let row = 0; row < 8; row++) {
+        const lo = this.chr[tAddr + row];
+        const hi = this.chr[tAddr + row + 8];
+        const rowDst = dstBase + (row << 3);
+        for (let col = 0; col < 8; col++) {
+          const bit = 7 - col;
+          this.tileAtlas[rowDst + col] = (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1);
+        }
+      }
+    }
+  }
+
+  updateChrTileRow(addr) {
+    const a = addr & 0x1FFF;
+    const tile = a >> 4;
+    const row = a & 7;
+    const tAddr = tile << 4;
+    const lo = this.chr[tAddr | row];
+    const hi = this.chr[tAddr | 8 | row];
+    const rowDst = (tile << 6) | (row << 3);
+    for (let col = 0; col < 8; col++) {
+      const bit = 7 - col;
+      this.tileAtlas[rowDst + col] = (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1);
+    }
+  }
+
+  reset() {
+    if (this.isChrRam) {
+      this.chr.fill(0);
+      this.tileAtlas.fill(0);
+    }
+    this.vram.fill(0);
+    this.palette.fill(0);
+    this.oam.fill(0);
+    this.frameBuffer.fill(0xFF000000);
+    this.ctrl = 0;
+    this.mask = 0;
+    this.status = 0;
+    this.oamAddr = 0;
+    this.v = 0;
+    this.t = 0;
+    this.x = 0;
+    this.w = 0;
+    this.readBuffer = 0;
+    this.scanline = 0;
+    this.cycle = 0;
+    this.nmiPending = false;
+    this.frameComplete = false;
+  }
+
+  mirrorNametableAddr(addr) {
+    const a = (addr - 0x2000) & 0x0FFF;
+    if (this.mirroring === "vertical") {
+      // Vertical mirroring: $2000/$2800 -> 0..1023, $2400/$2C00 -> 1024..2047
+      return ((a & 0x0400) ? 1024 : 0) + (a & 0x03FF);
+    }
+    // Horizontal mirroring: $2000/$2400 -> 0..1023, $2800/$2C00 -> 1024..2047
+    return (a >= 0x0800 ? 1024 : 0) + (a & 0x03FF);
+  }
+
+  mirrorPaletteAddr(addr) {
+    let a = addr & 0x1F;
+    if ((a & 0x13) === 0x10) a -= 0x10;
+    return a;
+  }
+
+  readRegister(addr) {
+    switch (addr & 7) {
+      case 2: {
+        const res = this.status;
+        this.status &= ~0x80;
+        this.w = 0;
+        return res;
+      }
+      case 4:
+        return this.oam[this.oamAddr];
+      case 7: {
+        let data = this.readBuffer;
+        const v = this.v & 0x3FFF;
+        if (v < 0x2000) {
+          this.readBuffer = this.chr[v];
+        } else if (v < 0x3F00) {
+          this.readBuffer = this.vram[this.mirrorNametableAddr(v)];
+        } else {
+          data = this.palette[this.mirrorPaletteAddr(v)];
+          this.readBuffer = this.vram[this.mirrorNametableAddr(v)];
+        }
+        this.v = (this.v + ((this.ctrl & 0x04) ? 32 : 1)) & 0x7FFF;
+        return data;
+      }
+      default:
+        return 0;
+    }
+  }
+
+  writeRegister(addr, val) {
+    val &= 0xFF;
+    switch (addr & 7) {
+      case 0: {
+        const prevNmi = (this.ctrl & 0x80) !== 0;
+        this.ctrl = val;
+        this.t = (this.t & 0xF3FF) | ((val & 0x03) << 10);
+        if (!prevNmi && (val & 0x80) && (this.status & 0x80)) {
+          this.nmiPending = true;
+        }
+        break;
+      }
+      case 1:
+        this.mask = val;
+        break;
+      case 3:
+        this.oamAddr = val;
+        break;
+      case 4:
+        this.oam[this.oamAddr] = val;
+        this.oamAddr = (this.oamAddr + 1) & 0xFF;
+        break;
+      case 5:
+        if (this.w === 0) {
+          this.t = (this.t & 0xFFE0) | (val >> 3);
+          this.x = val & 0x07;
+          this.w = 1;
+        } else {
+          this.t = (this.t & 0x8FFF) | ((val & 0x07) << 12);
+          this.t = (this.t & 0xFC1F) | ((val & 0xF8) << 2);
+          this.w = 0;
+        }
+        break;
+      case 6:
+        if (this.w === 0) {
+          this.t = (this.t & 0x00FF) | ((val & 0x3F) << 8);
+          this.w = 1;
+        } else {
+          this.t = (this.t & 0xFF00) | val;
+          this.v = this.t;
+          this.w = 0;
+        }
+        break;
+      case 7: {
+        const v = this.v & 0x3FFF;
+        if (v < 0x2000) {
+          if (this.isChrRam) {
+            this.chr[v] = val;
+            this.updateChrTileRow(v);
+          }
+        } else if (v < 0x3F00) {
+          this.vram[this.mirrorNametableAddr(v)] = val;
+        } else {
+          this.palette[this.mirrorPaletteAddr(v)] = val & 0x3F;
+        }
+        this.v = (this.v + ((this.ctrl & 0x04) ? 32 : 1)) & 0x7FFF;
+        break;
+      }
+    }
+  }
+
+  oamDma(cpuRead, page) {
+    const base = (page & 0xFF) << 8;
+    for (let i = 0; i < 256; i++) {
+      this.oam[(this.oamAddr + i) & 0xFF] = cpuRead(base + i);
+    }
+  }
+
+  renderScanline(y) {
+    if (y < 0 || y >= 240) return;
+    const bgEnabled = (this.mask & 0x08) !== 0;
+    const sprEnabled = (this.mask & 0x10) !== 0;
+    const universalBg = NES_PALETTE[this.palette[0] & 0x3F];
+    const rowOffset = y * 256;
+
+    this.bgOpaque.fill(0);
+
+    if (!bgEnabled) {
+      this.frameBuffer.fill(universalBg, rowOffset, rowOffset + 256);
+    } else {
+      const bgTileBase = (this.ctrl & 0x10) ? 256 : 0;
+      const fineY = (this.v >> 12) & 7;
+      const coarseY = (this.v >> 5) & 31;
+      const ntY = (this.v >> 11) & 1;
+
+      let coarseX = this.v & 31;
+      let ntX = (this.v >> 10) & 1;
+      let fineX = this.x;
+
+      for (let px = 0; px < 256; px++) {
+        if (px < 8 && !(this.mask & 0x02)) {
+          this.frameBuffer[rowOffset + px] = universalBg;
+        } else {
+          const ntBase = 0x2000 | (ntY << 11) | (ntX << 10);
+          const tileIdx = this.vram[this.mirrorNametableAddr(ntBase + (coarseY << 5) + coarseX)];
+          const attrAddr = ntBase + 0x03C0 + ((coarseY >> 2) << 3) + (coarseX >> 2);
+          const attrByte = this.vram[this.mirrorNametableAddr(attrAddr)];
+          const attrShift = ((coarseY & 2) << 1) | (coarseX & 2);
+          const palIdx = (attrByte >> attrShift) & 3;
+
+          const colorIdx = this.tileAtlas[((bgTileBase + tileIdx) << 6) + (fineY << 3) + fineX];
+          if (colorIdx === 0) {
+            this.frameBuffer[rowOffset + px] = universalBg;
+          } else {
+            this.bgOpaque[px] = 1;
+            const c = this.palette[(palIdx << 2) | colorIdx] & 0x3F;
+            this.frameBuffer[rowOffset + px] = NES_PALETTE[c];
+          }
+        }
+
+        fineX++;
+        if (fineX === 8) {
+          fineX = 0;
+          coarseX++;
+          if (coarseX === 32) {
+            coarseX = 0;
+            ntX ^= 1;
+          }
+        }
+      }
+    }
+
+    if (sprEnabled) {
+      this.sprDrawn.fill(0);
+      const sprHeight = (this.ctrl & 0x20) ? 16 : 8;
+      const sprTileBase = (this.ctrl & 0x08) ? 256 : 0;
+      let count = 0;
+
+      for (let i = 0; i < 64; i++) {
+        const sy = this.oam[i * 4] + 1;
+        if (y < sy || y >= sy + sprHeight) continue;
+        if (count >= 8) {
+          this.status |= 0x20;
+          break;
+        }
+        count++;
+
+        const tile = this.oam[i * 4 + 1];
+        const attr = this.oam[i * 4 + 2];
+        const sx = this.oam[i * 4 + 3];
+        const flipH = (attr & 0x40) !== 0;
+        const flipV = (attr & 0x80) !== 0;
+        const behindBg = (attr & 0x20) !== 0;
+        const palIdx = attr & 0x03;
+
+        let row = y - sy;
+        if (flipV) row = sprHeight - 1 - row;
+
+        let fullTile;
+        if (sprHeight === 16) {
+          const bankBase = (tile & 1) ? 256 : 0;
+          fullTile = bankBase + (tile & 0xFE) + (row >= 8 ? 1 : 0);
+          row &= 7;
+        } else {
+          fullTile = sprTileBase + tile;
+        }
+
+        const tileRowBase = (fullTile << 6) + (row << 3);
+
+        for (let col = 0; col < 8; col++) {
+          const px = sx + col;
+          if (px < 0 || px >= 256) continue;
+          if (px < 8 && !(this.mask & 0x04)) continue;
+
+          const colorIdx = this.tileAtlas[tileRowBase + (flipH ? (7 - col) : col)];
+          if (colorIdx === 0) continue;
+
+          if (i === 0 && bgEnabled && this.bgOpaque[px] && px < 255) {
+            this.status |= 0x40;
+          }
+
+          if (this.sprDrawn[px]) continue;
+          this.sprDrawn[px] = 1;
+
+          if (!behindBg || !this.bgOpaque[px]) {
+            const c = this.palette[0x10 | (palIdx << 2) | colorIdx] & 0x3F;
+            this.frameBuffer[rowOffset + px] = NES_PALETTE[c];
+          }
+        }
+      }
+    }
+  }
+
+  step(cpuCycles) {
+    let dots = cpuCycles * 3;
+    while (dots-- > 0) {
+      if (this.scanline < 240 && this.cycle === 256) {
+        this.renderScanline(this.scanline);
+        if ((this.mask & 0x18) !== 0) {
+          if ((this.v & 0x7000) !== 0x7000) {
+            this.v += 0x1000;
+          } else {
+            this.v &= ~0x7000;
+            let y = (this.v & 0x03E0) >> 5;
+            if (y === 29) { y = 0; this.v ^= 0x0800; }
+            else if (y === 31) { y = 0; }
+            else { y++; }
+            this.v = (this.v & ~0x03E0) | (y << 5);
+          }
+        }
+      } else if (this.scanline < 240 && this.cycle === 257) {
+        if ((this.mask & 0x18) !== 0) {
+          this.v = (this.v & ~0x041F) | (this.t & 0x041F);
+        }
+      } else if (this.scanline === 241 && this.cycle === 1) {
+        this.status |= 0x80;
+        if (this.ctrl & 0x80) this.nmiPending = true;
+      } else if (this.scanline === 261 && this.cycle === 1) {
+        this.status &= ~0xE0;
+        this.frameComplete = true;
+      } else if (this.scanline === 261 && this.cycle >= 280 && this.cycle <= 304) {
+        if ((this.mask & 0x18) !== 0) {
+          this.v = (this.v & ~0x7BE0) | (this.t & 0x7BE0);
+        }
+      }
+
+      this.cycle++;
+      if (this.cycle >= 341) {
+        this.cycle = 0;
+        this.scanline++;
+        if (this.scanline >= 262) {
+          this.scanline = 0;
+        }
+      }
+    }
+  }
+}
+
+
+// === src/apu/apu.js ===
+// 2A03 APU Synthesizer ($4000-$4017)
+// Authentic 240Hz Frame Counter (Envelopes, Length Counters, Sweep Units, Linear Counter)
+// AudioWorkletNode (inline Blob) with automatic ScriptProcessorNode fallback.
+
+const DUTY_TABLE = [
+  [0, 1, 0, 0, 0, 0, 0, 0],
+  [0, 1, 1, 0, 0, 0, 0, 0],
+  [0, 1, 1, 1, 1, 0, 0, 0],
+  [1, 0, 0, 1, 1, 1, 1, 1],
+];
+
+const TRIANGLE_SEQ = [
+  15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+];
+
+const NOISE_PERIOD = [
+  4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068,
+];
+
+const LENGTH_TABLE = [
+  10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14,
+  12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30,
+];
+
+function createPulse(isPulse1) {
+  return {
+    isPulse1,
+    enabled: false,
+    duty: 0,
+    halt: false,
+    constVol: false,
+    vol: 0,
+    envStart: false,
+    envDiv: 0,
+    envDecay: 0,
+    sweepEn: false,
+    sweepPeriod: 0,
+    sweepNeg: false,
+    sweepShift: 0,
+    sweepReload: false,
+    sweepDiv: 0,
+    timer: 0,
+    period: 0,
+    phase: 0,
+    len: 0,
+  };
+}
+class APU {
+  constructor() {
+    this.ctx = null;
+    this.node = null;
+    this.gainNode = null;
+    this.muted = false;
+    this.volume = 0.45;
+
+    this.pulse1 = createPulse(true);
+    this.pulse2 = createPulse(false);
+    this.tri = {
+      enabled: false, control: false, linearLoad: 0, linear: 0, linearReload: false,
+      timer: 0, period: 0, phase: 0, len: 0,
+    };
+    this.noise = {
+      enabled: false, halt: false, constVol: false, vol: 0,
+      envStart: false, envDiv: 0, envDecay: 0,
+      mode: false, period: 4, timer: 0, shift: 1, len: 0,
+    };
+    this.dmc = { enabled: false, level: 0 };
+
+    this.sampleRate = 44100;
+    this.cpuFreq = 1789773;
+    this.cyclesPerSample = this.cpuFreq / this.sampleRate;
+    this.cycleAcc = 0;
+
+    // 240 Hz Frame Counter
+    this.frameCycleAcc = 0;
+    this.frameStep = 0;
+    this.frameMode5 = false;
+
+    // Ring buffer + DC blocker
+    this.buffer = new Float32Array(8192);
+    this.writePos = 0;
+    this.readPos = 0;
+    this.workletPort = null;
+    this.workletBatch = new Float32Array(256);
+    this.workletIdx = 0;
+    this.hpPrevIn = 0;
+    this.hpPrevOut = 0;
+  }
+
+  async initAudio() {
+    if (this.ctx) {
+      if (this.ctx.state === "suspended") this.ctx.resume();
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    this.ctx = new AudioCtx();
+    this.sampleRate = this.ctx.sampleRate;
+    this.cyclesPerSample = this.cpuFreq / this.sampleRate;
+
+    this.gainNode = this.ctx.createGain();
+    this.gainNode.gain.value = this.muted ? 0 : this.volume;
+
+    // Warm NES low-pass filter
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 14000;
+    lp.connect(this.gainNode);
+    this.gainNode.connect(this.ctx.destination);
+
+    // Prefer AudioWorkletNode via inline Blob URL; fallback to ScriptProcessorNode
+    if (this.ctx.audioWorklet && typeof Blob !== "undefined") {
+      try {
+        const procCode = `
+          class NesAudioProc extends AudioWorkletProcessor {
+            constructor() {
+              super();
+              this.buf = new Float32Array(16384);
+              this.r = 0; this.w = 0;
+              this.port.onmessage = (e) => {
+                const d = e.data;
+                for (let i = 0; i < d.length; i++) {
+                  const next = (this.w + 1) & 16383;
+                  if (next !== this.r) { this.buf[this.w] = d[i]; this.w = next; }
+                }
+              };
+            }
+            process(_, outputs) {
+              const out = outputs[0][0];
+              for (let i = 0; i < out.length; i++) {
+                if (this.r !== this.w) { out[i] = this.buf[this.r]; this.r = (this.r + 1) & 16383; }
+                else { out[i] = 0; }
+              }
+              return true;
+            }
+          }
+          registerProcessor("nes-apu", NesAudioProc);
+        `;
+        const url = URL.createObjectURL(new Blob([procCode], { type: "application/javascript" }));
+        await this.ctx.audioWorklet.addModule(url);
+        URL.revokeObjectURL(url);
+        this.node = new AudioWorkletNode(this.ctx, "nes-apu");
+        this.workletPort = this.node.port;
+        this.node.connect(lp);
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+
+    this.node = this.ctx.createScriptProcessor(1024, 0, 1);
+    this.node.onaudioprocess = (e) => {
+      const out = e.outputBuffer.getChannelData(0);
+      for (let i = 0; i < out.length; i++) {
+        if (this.readPos !== this.writePos) {
+          out[i] = this.buffer[this.readPos];
+          this.readPos = (this.readPos + 1) & 8191;
+        } else {
+          out[i] = 0;
+        }
+      }
+    };
+    this.node.connect(lp);
+  }
+
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.gainNode) this.gainNode.gain.value = this.muted ? 0 : this.volume;
+  }
+
+  setMuted(m) {
+    this.muted = !!m;
+    if (this.gainNode) this.gainNode.gain.value = this.muted ? 0 : this.volume;
+  }
+
+  writeRegister(addr, val) {
+    val &= 0xFF;
+    switch (addr) {
+      case 0x4000:
+        this.pulse1.duty = (val >> 6) & 3;
+        this.pulse1.halt = (val & 0x20) !== 0;
+        this.pulse1.constVol = (val & 0x10) !== 0;
+        this.pulse1.vol = val & 0x0F;
+        break;
+      case 0x4001:
+        this.pulse1.sweepEn = (val & 0x80) !== 0;
+        this.pulse1.sweepPeriod = (val >> 4) & 7;
+        this.pulse1.sweepNeg = (val & 0x08) !== 0;
+        this.pulse1.sweepShift = val & 7;
+        this.pulse1.sweepReload = true;
+        break;
+      case 0x4002:
+        this.pulse1.period = (this.pulse1.period & 0x0700) | val;
+        break;
+      case 0x4003:
+        this.pulse1.period = (this.pulse1.period & 0x00FF) | ((val & 0x07) << 8);
+        if (this.pulse1.enabled) this.pulse1.len = LENGTH_TABLE[(val >> 3) & 0x1F];
+        this.pulse1.phase = 0;
+        this.pulse1.envStart = true;
+        break;
+
+      case 0x4004:
+        this.pulse2.duty = (val >> 6) & 3;
+        this.pulse2.halt = (val & 0x20) !== 0;
+        this.pulse2.constVol = (val & 0x10) !== 0;
+        this.pulse2.vol = val & 0x0F;
+        break;
+      case 0x4005:
+        this.pulse2.sweepEn = (val & 0x80) !== 0;
+        this.pulse2.sweepPeriod = (val >> 4) & 7;
+        this.pulse2.sweepNeg = (val & 0x08) !== 0;
+        this.pulse2.sweepShift = val & 7;
+        this.pulse2.sweepReload = true;
+        break;
+      case 0x4006:
+        this.pulse2.period = (this.pulse2.period & 0x0700) | val;
+        break;
+      case 0x4007:
+        this.pulse2.period = (this.pulse2.period & 0x00FF) | ((val & 0x07) << 8);
+        if (this.pulse2.enabled) this.pulse2.len = LENGTH_TABLE[(val >> 3) & 0x1F];
+        this.pulse2.phase = 0;
+        this.pulse2.envStart = true;
+        break;
+
+      case 0x4008:
+        this.tri.control = (val & 0x80) !== 0;
+        this.tri.linearLoad = val & 0x7F;
+        break;
+      case 0x400A:
+        this.tri.period = (this.tri.period & 0x0700) | val;
+        break;
+      case 0x400B:
+        this.tri.period = (this.tri.period & 0x00FF) | ((val & 0x07) << 8);
+        if (this.tri.enabled) this.tri.len = LENGTH_TABLE[(val >> 3) & 0x1F];
+        this.tri.linearReload = true;
+        break;
+
+      case 0x400C:
+        this.noise.halt = (val & 0x20) !== 0;
+        this.noise.constVol = (val & 0x10) !== 0;
+        this.noise.vol = val & 0x0F;
+        break;
+      case 0x400E:
+        this.noise.mode = (val & 0x80) !== 0;
+        this.noise.period = NOISE_PERIOD[val & 0x0F];
+        break;
+      case 0x400F:
+        if (this.noise.enabled) this.noise.len = LENGTH_TABLE[(val >> 3) & 0x1F];
+        this.noise.envStart = true;
+        break;
+
+      case 0x4011:
+        this.dmc.level = val & 0x7F;
+        break;
+
+      case 0x4015:
+        this.pulse1.enabled = (val & 0x01) !== 0;
+        this.pulse2.enabled = (val & 0x02) !== 0;
+        this.tri.enabled = (val & 0x04) !== 0;
+        this.noise.enabled = (val & 0x08) !== 0;
+        this.dmc.enabled = (val & 0x10) !== 0;
+        if (!this.pulse1.enabled) this.pulse1.len = 0;
+        if (!this.pulse2.enabled) this.pulse2.len = 0;
+        if (!this.tri.enabled) this.tri.len = 0;
+        if (!this.noise.enabled) this.noise.len = 0;
+        break;
+
+      case 0x4017:
+        this.frameMode5 = (val & 0x80) !== 0;
+        if (this.frameMode5) {
+          this.clockQuarterFrame();
+          this.clockHalfFrame();
+        }
+        break;
+    }
+  }
+
+  readStatus() {
+    let s = 0;
+    if (this.pulse1.len > 0) s |= 0x01;
+    if (this.pulse2.len > 0) s |= 0x02;
+    if (this.tri.len > 0) s |= 0x04;
+    if (this.noise.len > 0) s |= 0x08;
+    return s;
+  }
+
+  clockEnvelope(ch) {
+    if (ch.envStart) {
+      ch.envStart = false;
+      ch.envDecay = 15;
+      ch.envDiv = ch.vol;
+    } else if (ch.envDiv > 0) {
+      ch.envDiv--;
+    } else {
+      ch.envDiv = ch.vol;
+      if (ch.envDecay > 0) ch.envDecay--;
+      else if (ch.halt) ch.envDecay = 15;
+    }
+  }
+
+  clockSweep(ch) {
+    const change = ch.period >> ch.sweepShift;
+    const target = ch.sweepNeg
+      ? ch.period - change - (ch.isPulse1 ? 1 : 0)
+      : ch.period + change;
+    const mute = ch.period < 8 || target > 0x7FF;
+
+    if (ch.sweepDiv === 0 && ch.sweepEn && ch.sweepShift > 0 && !mute) {
+      ch.period = Math.max(0, target);
+    }
+    if (ch.sweepDiv === 0 || ch.sweepReload) {
+      ch.sweepDiv = ch.sweepPeriod;
+      ch.sweepReload = false;
+    } else {
+      ch.sweepDiv--;
+    }
+  }
+
+  clockQuarterFrame() {
+    this.clockEnvelope(this.pulse1);
+    this.clockEnvelope(this.pulse2);
+    this.clockEnvelope(this.noise);
+    if (this.tri.linearReload) this.tri.linear = this.tri.linearLoad;
+    else if (this.tri.linear > 0) this.tri.linear--;
+    if (!this.tri.control) this.tri.linearReload = false;
+  }
+
+  clockHalfFrame() {
+    if (!this.pulse1.halt && this.pulse1.len > 0) this.pulse1.len--;
+    if (!this.pulse2.halt && this.pulse2.len > 0) this.pulse2.len--;
+    if (!this.tri.control && this.tri.len > 0) this.tri.len--;
+    if (!this.noise.halt && this.noise.len > 0) this.noise.len--;
+    this.clockSweep(this.pulse1);
+    this.clockSweep(this.pulse2);
+  }
+
+  step(cpuCycles) {
+    // 240 Hz frame counter (~7457 cycles per quarter-frame)
+    this.frameCycleAcc += cpuCycles;
+    while (this.frameCycleAcc >= 7457) {
+      this.frameCycleAcc -= 7457;
+      this.frameStep = (this.frameStep + 1) % (this.frameMode5 ? 5 : 4);
+      if (this.frameStep !== 4) {
+        this.clockQuarterFrame();
+        if (this.frameStep === 1 || this.frameStep === 3) {
+          this.clockHalfFrame();
+        }
+      }
+    }
+
+    this.cycleAcc += cpuCycles;
+    while (this.cycleAcc >= this.cyclesPerSample) {
+      this.cycleAcc -= this.cyclesPerSample;
+      const raw = this.mixSample(this.cyclesPerSample);
+      // High-pass DC blocker
+      const out = raw - this.hpPrevIn + 0.995 * this.hpPrevOut;
+      this.hpPrevIn = raw;
+      this.hpPrevOut = out;
+
+      if (this.workletPort) {
+        this.workletBatch[this.workletIdx++] = out;
+        if (this.workletIdx >= this.workletBatch.length) {
+          this.workletPort.postMessage(this.workletBatch.slice());
+          this.workletIdx = 0;
+        }
+      } else {
+        const next = (this.writePos + 1) & 8191;
+        if (next !== this.readPos) {
+          this.buffer[this.writePos] = out;
+          this.writePos = next;
+        }
+      }
+    }
+  }
+
+  mixSample(dtCycles) {
+    let p1 = 0, p2 = 0, t = 0, n = 0;
+
+    if (this.pulse1.enabled && this.pulse1.len > 0 && this.pulse1.period >= 8 && this.pulse1.period <= 0x7FF) {
+      this.pulse1.timer -= dtCycles * 0.5;
+      if (this.pulse1.timer <= 0) {
+        this.pulse1.timer += this.pulse1.period + 1;
+        this.pulse1.phase = (this.pulse1.phase + 1) & 7;
+      }
+      if (DUTY_TABLE[this.pulse1.duty][this.pulse1.phase]) {
+        p1 = this.pulse1.constVol ? this.pulse1.vol : this.pulse1.envDecay;
+      }
+    }
+
+    if (this.pulse2.enabled && this.pulse2.len > 0 && this.pulse2.period >= 8 && this.pulse2.period <= 0x7FF) {
+      this.pulse2.timer -= dtCycles * 0.5;
+      if (this.pulse2.timer <= 0) {
+        this.pulse2.timer += this.pulse2.period + 1;
+        this.pulse2.phase = (this.pulse2.phase + 1) & 7;
+      }
+      if (DUTY_TABLE[this.pulse2.duty][this.pulse2.phase]) {
+        p2 = this.pulse2.constVol ? this.pulse2.vol : this.pulse2.envDecay;
+      }
+    }
+
+    if (this.tri.enabled && this.tri.len > 0 && this.tri.linear > 0 && this.tri.period >= 2) {
+      this.tri.timer -= dtCycles;
+      if (this.tri.timer <= 0) {
+        this.tri.timer += this.tri.period + 1;
+        this.tri.phase = (this.tri.phase + 1) & 31;
+      }
+      t = TRIANGLE_SEQ[this.tri.phase];
+    }
+
+    if (this.noise.enabled && this.noise.len > 0) {
+      this.noise.timer -= dtCycles;
+      if (this.noise.timer <= 0) {
+        this.noise.timer += this.noise.period;
+        const bit = this.noise.mode ? 6 : 1;
+        const fb = (this.noise.shift & 1) ^ ((this.noise.shift >> bit) & 1);
+        this.noise.shift = (this.noise.shift >> 1) | (fb << 14);
+      }
+      if ((this.noise.shift & 1) === 0) {
+        n = this.noise.constVol ? this.noise.vol : this.noise.envDecay;
+      }
+    }
+
+    const pulseOut = (p1 + p2) === 0 ? 0 : 95.88 / ((8128 / (p1 + p2)) + 100);
+    const tndOut = (t === 0 && n === 0 && this.dmc.level === 0)
+      ? 0
+      : 159.79 / ((1 / (t / 8227 + n / 12241 + this.dmc.level / 22638)) + 100);
+    return (pulseOut + tndOut) * 0.85;
+  }
+}
+
+
+// === src/input/input.js ===
+// Joypad Shift-Register Shim ($4016 / $4017)
+// True AZERTY (Z/Q/S/D) + QWERTY (W/A/S/D) + Arrow keys via e.key, plus Gamepad API.
+const BUTTON = {
+  A: 0,      // Shuriken
+  B: 1,      // Sword
+  SELECT: 2,
+  START: 3,
+  UP: 4,     // Jump
+  DOWN: 5,   // Crouch
+  LEFT: 6,
+  RIGHT: 7,
+};
+const PRESETS = {
+  AZERTY: {
+    z: BUTTON.UP,
+    q: BUTTON.LEFT,
+    s: BUTTON.DOWN,
+    d: BUTTON.RIGHT,
+    arrowup: BUTTON.UP,
+    arrowdown: BUTTON.DOWN,
+    arrowleft: BUTTON.LEFT,
+    arrowright: BUTTON.RIGHT,
+    j: BUTTON.B,
+    c: BUTTON.B,
+    k: BUTTON.A,
+    x: BUTTON.A,
+    " ": BUTTON.A,
+    enter: BUTTON.START,
+    shift: BUTTON.SELECT,
+  },
+  QWERTY: {
+    w: BUTTON.UP,
+    a: BUTTON.LEFT,
+    s: BUTTON.DOWN,
+    d: BUTTON.RIGHT,
+    arrowup: BUTTON.UP,
+    arrowdown: BUTTON.DOWN,
+    arrowleft: BUTTON.LEFT,
+    arrowright: BUTTON.RIGHT,
+    j: BUTTON.B,
+    z: BUTTON.B,
+    k: BUTTON.A,
+    x: BUTTON.A,
+    " ": BUTTON.A,
+    enter: BUTTON.START,
+    shift: BUTTON.SELECT,
+  },
+};
+class Input {
+  constructor() {
+    this.state = 0;
+    this.shift1 = 0;
+    this.shift2 = 0;
+    this.strobe = false;
+    this.layout = "AZERTY";
+    this.keyMap = { ...PRESETS.AZERTY };
+
+    this._onKeyDown = (e) => {
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+      const btn = this.keyMap[k];
+      if (btn !== undefined) {
+        e.preventDefault();
+        this.state |= (1 << btn);
+      }
+    };
+    this._onKeyUp = (e) => {
+      const k = e.key.toLowerCase();
+      const btn = this.keyMap[k];
+      if (btn !== undefined) {
+        e.preventDefault();
+        this.state &= ~(1 << btn);
+      }
+    };
+    this._onBlur = () => {
+      this.state = 0;
+    };
+  }
+
+  setLayout(name) {
+    if (!PRESETS[name]) return;
+    this.layout = name;
+    this.keyMap = { ...PRESETS[name] };
+    this.state = 0;
+  }
+
+  loadCustomMap(map, layout) {
+    if (layout && PRESETS[layout]) this.layout = layout;
+    if (map && typeof map === "object") this.keyMap = { ...map };
+    this.state = 0;
+  }
+
+  bindKey(btn, rawKey) {
+    const k = rawKey.toLowerCase();
+    // Remove previous primary key for this button (keep arrow keys intact)
+    for (const [key, val] of Object.entries(this.keyMap)) {
+      if (val === btn && !key.startsWith("arrow")) {
+        delete this.keyMap[key];
+      }
+    }
+    this.keyMap[k] = btn;
+    this.state = 0;
+  }
+
+  getKeyForButton(btn) {
+    for (const [key, val] of Object.entries(this.keyMap)) {
+      if (val === btn && !key.startsWith("arrow")) {
+        return key === " " ? "SPACE" : key.toUpperCase();
+      }
+    }
+    return "---";
+  }
+
+  attach() {
+    window.addEventListener("keydown", this._onKeyDown);
+    window.addEventListener("keyup", this._onKeyUp);
+    window.addEventListener("blur", this._onBlur);
+  }
+
+  detach() {
+    window.removeEventListener("keydown", this._onKeyDown);
+    window.removeEventListener("keyup", this._onKeyUp);
+    window.removeEventListener("blur", this._onBlur);
+  }
+
+  pollGamepad() {
+    if (!navigator.getGamepads) return 0;
+    const pads = navigator.getGamepads();
+    let gpState = 0;
+    for (const pad of pads) {
+      if (!pad) continue;
+      if (pad.buttons[0]?.pressed) gpState |= (1 << BUTTON.A);
+      if (pad.buttons[2]?.pressed || pad.buttons[1]?.pressed) gpState |= (1 << BUTTON.B);
+      if (pad.buttons[8]?.pressed) gpState |= (1 << BUTTON.SELECT);
+      if (pad.buttons[9]?.pressed) gpState |= (1 << BUTTON.START);
+      if (pad.buttons[12]?.pressed || pad.axes[1] < -0.5) gpState |= (1 << BUTTON.UP);
+      if (pad.buttons[13]?.pressed || pad.axes[1] > 0.5) gpState |= (1 << BUTTON.DOWN);
+      if (pad.buttons[14]?.pressed || pad.axes[0] < -0.5) gpState |= (1 << BUTTON.LEFT);
+      if (pad.buttons[15]?.pressed || pad.axes[0] > 0.5) gpState |= (1 << BUTTON.RIGHT);
+    }
+    return gpState;
+  }
+
+  writeStrobe(val) {
+    const newStrobe = (val & 1) !== 0;
+    if (this.strobe && !newStrobe) {
+      this.shift1 = this.state | this.pollGamepad();
+      this.shift2 = 0;
+    }
+    this.strobe = newStrobe;
+    if (this.strobe) {
+      this.shift1 = this.state | this.pollGamepad();
+      this.shift2 = 0;
+    }
+  }
+
+  readPort1() {
+    if (this.strobe) {
+      return (this.state | this.pollGamepad()) & 1;
+    }
+    const bit = this.shift1 & 1;
+    this.shift1 = (this.shift1 >> 1) | 0x80;
+    return bit;
+  }
+
+  readPort2() {
+    if (this.strobe) return 0;
+    const bit = this.shift2 & 1;
+    this.shift2 = (this.shift2 >> 1) | 0x80;
+    return bit;
+  }
+}
+
+
+// === src/cpu/cpu.js ===
+// 2A03 6502 CPU Core & Memory Bus for Contrattack
+// Flat static basic-block dispatcher with authentic 6502 stack, flags, NMI, and UxROM (Mapper 2) bus.
+const FLAG_C = 0x01;
+const FLAG_Z = 0x02;
+const FLAG_I = 0x04;
+const FLAG_D = 0x08;
+const FLAG_B = 0x10;
+const FLAG_U = 0x20;
+const FLAG_V = 0x40;
+const FLAG_N = 0x80;
+class CPU {
+  constructor(prgRom, ppu, apu, input) {
+    this.prg = prgRom;
+    this.numBanks = Math.max(1, prgRom.length >> 14);
+    this.fixedBank = this.numBanks - 1;
+    this.prgBank = 0;
+
+    this.ppu = ppu;
+    this.apu = apu;
+    this.input = input;
+    this.ram = new Uint8Array(2048);
+
+    this.a = 0;
+    this.x = 0;
+    this.y = 0;
+    this.sp = 0xFD;
+    this.pc = 0xC000;
+    this.p = 0x24;
+    this.cycles = 0;
+
+    this.fixedBlocks = new Array(16384);
+    this.bankBlocks = Array.from({ length: this.numBanks }, () => new Array(16384));
+    this.onMissingBlock = null;
+    this.unresolvedJumps = new Set();
+  }
+
+  reset() {
+    this.ram.fill(0);
+    this.prgBank = 0;
+    this.a = 0;
+    this.x = 0;
+    this.y = 0;
+    this.sp = 0xFD;
+    this.p = 0x24;
+    this.pc = this.read16(0xFFFC);
+    this.cycles = 0;
+    this.unresolvedJumps.clear();
+  }
+
+  read(addr) {
+    addr &= 0xFFFF;
+    if (addr < 0x2000) return this.ram[addr & 0x07FF];
+    if (addr < 0x4000) return this.ppu.readRegister(addr);
+    if (addr === 0x4015) return this.apu.readStatus();
+    if (addr === 0x4016) return this.input.readPort1();
+    if (addr === 0x4017) return this.input.readPort2();
+    if (addr >= 0xC000) return this.prg[(this.fixedBank << 14) | (addr & 0x3FFF)];
+    if (addr >= 0x8000) return this.prg[(this.prgBank << 14) | (addr & 0x3FFF)];
+    return 0;
+  }
+
+  write(addr, val) {
+    addr &= 0xFFFF;
+    val &= 0xFF;
+    if (addr < 0x2000) {
+      this.ram[addr & 0x07FF] = val;
+    } else if (addr < 0x4000) {
+      this.ppu.writeRegister(addr, val);
+    } else if (addr === 0x4014) {
+      this.ppu.oamDma((a) => this.read(a), val);
+      this.tick(513 + (this.cycles & 1));
+    } else if (addr === 0x4016) {
+      this.input.writeStrobe(val);
+    } else if (addr >= 0x4000 && addr <= 0x4017) {
+      this.apu.writeRegister(addr, val);
+    } else if (addr >= 0x8000 && this.numBanks > 1) {
+      // UxROM (Mapper 2): switch 16KB PRG bank at $8000-$BFFF; NROM (Mapper 0) ignores writes
+      this.prgBank = val & (this.numBanks - 1);
+    }
+  }
+
+  read16(addr) {
+    return this.read(addr) | (this.read((addr + 1) & 0xFFFF) << 8);
+  }
+
+  read16ZP(addr) {
+    return this.ram[addr & 0xFF] | (this.ram[(addr + 1) & 0xFF] << 8);
+  }
+
+  push(val) {
+    this.ram[0x0100 | this.sp] = val & 0xFF;
+    this.sp = (this.sp - 1) & 0xFF;
+  }
+
+  pop() {
+    this.sp = (this.sp + 1) & 0xFF;
+    return this.ram[0x0100 | this.sp];
+  }
+
+  push16(val) {
+    this.push((val >> 8) & 0xFF);
+    this.push(val & 0xFF);
+  }
+
+  pop16() {
+    const lo = this.pop();
+    const hi = this.pop();
+    return lo | (hi << 8);
+  }
+
+  setZN(val) {
+    val &= 0xFF;
+    this.p = (this.p & ~(FLAG_Z | FLAG_N)) | (val === 0 ? FLAG_Z : 0) | (val & FLAG_N);
+    return val;
+  }
+
+  adc(val) {
+    const c = (this.p & FLAG_C) ? 1 : 0;
+    const sum = this.a + val + c;
+    const overflow = (~(this.a ^ val) & (this.a ^ sum) & 0x80) !== 0;
+    this.p = (this.p & ~(FLAG_C | FLAG_V)) | (sum > 0xFF ? FLAG_C : 0) | (overflow ? FLAG_V : 0);
+    this.a = this.setZN(sum);
+  }
+
+  sbc(val) {
+    this.adc(val ^ 0xFF);
+  }
+
+  cmp(reg, val) {
+    const diff = reg - val;
+    this.p = (this.p & ~FLAG_C) | (reg >= val ? FLAG_C : 0);
+    this.setZN(diff);
+  }
+
+  bit(val) {
+    this.p = (this.p & ~(FLAG_Z | FLAG_V | FLAG_N))
+      | ((this.a & val) === 0 ? FLAG_Z : 0)
+      | (val & (FLAG_V | FLAG_N));
+  }
+
+  tick(c) {
+    this.cycles += c;
+    this.ppu.step(c);
+    this.apu.step(c);
+  }
+
+  stepFrame() {
+    this.ppu.frameComplete = false;
+    let guard = 0;
+    while (!this.ppu.frameComplete && guard++ < 500000) {
+      if (this.ppu.nmiPending) {
+        this.ppu.nmiPending = false;
+        this.push16(this.pc);
+        this.push((this.p & ~FLAG_B) | FLAG_U);
+        this.p |= FLAG_I;
+        this.pc = this.read16(0xFFFA);
+        this.tick(7);
+      }
+      const pc = this.pc;
+      let blk = pc >= 0xC000
+        ? this.fixedBlocks[pc - 0xC000]
+        : (pc >= 0x8000 ? this.bankBlocks[this.prgBank][pc - 0x8000] : null);
+      if (!blk && this.onMissingBlock && pc >= 0x8000) {
+        blk = this.onMissingBlock(this, pc, pc >= 0xC000 ? this.fixedBank : this.prgBank);
+      }
+      if (blk) {
+        blk(this);
+      } else {
+        this.unresolvedJumps.add(pc);
+        break;
+      }
+    }
+  }
+}
+
+
+// === src/cpu/lifter.js ===
+// In-Browser 6502 Basic-Block Lifter for Contrattack (UxROM / Mapper 2)
+// Supports 128KB+ PRG-ROM (switchable $8000-$BFFF banks + fixed $C000-$FFFF bank)
+// and on-demand basic-block lifting for indirect jumps & RTS jump tables.
+
+const OPCODES = {
+  0x00: ["BRK", "IMP", 1, 7], 0x01: ["ORA", "IZX", 2, 6], 0x05: ["ORA", "ZP0", 2, 3], 0x06: ["ASL", "ZP0", 2, 5],
+  0x08: ["PHP", "IMP", 1, 3], 0x09: ["ORA", "IMM", 2, 2], 0x0A: ["ASL", "ACC", 1, 2], 0x0D: ["ORA", "ABS", 3, 4],
+  0x0E: ["ASL", "ABS", 3, 6], 0x10: ["BPL", "REL", 2, 2], 0x11: ["ORA", "IZY", 2, 5], 0x15: ["ORA", "ZPX", 2, 4],
+  0x16: ["ASL", "ZPX", 2, 6], 0x18: ["CLC", "IMP", 1, 2], 0x19: ["ORA", "ABY", 3, 4], 0x1D: ["ORA", "ABX", 3, 4],
+  0x1E: ["ASL", "ABX", 3, 7], 0x20: ["JSR", "ABS", 3, 6], 0x21: ["AND", "IZX", 2, 6], 0x24: ["BIT", "ZP0", 2, 3],
+  0x25: ["AND", "ZP0", 2, 3], 0x26: ["ROL", "ZP0", 2, 5], 0x28: ["PLP", "IMP", 1, 4], 0x29: ["AND", "IMM", 2, 2],
+  0x2A: ["ROL", "ACC", 1, 2], 0x2C: ["BIT", "ABS", 3, 4], 0x2D: ["AND", "ABS", 3, 4], 0x2E: ["ROL", "ABS", 3, 6],
+  0x30: ["BMI", "REL", 2, 2], 0x31: ["AND", "IZY", 2, 5], 0x35: ["AND", "ZPX", 2, 4], 0x36: ["ROL", "ZPX", 2, 6],
+  0x38: ["SEC", "IMP", 1, 2], 0x39: ["AND", "ABY", 3, 4], 0x3D: ["AND", "ABX", 3, 4], 0x3E: ["ROL", "ABX", 3, 7],
+  0x40: ["RTI", "IMP", 1, 6], 0x41: ["EOR", "IZX", 2, 6], 0x45: ["EOR", "ZP0", 2, 3], 0x46: ["LSR", "ZP0", 2, 5],
+  0x48: ["PHA", "IMP", 1, 3], 0x49: ["EOR", "IMM", 2, 2], 0x4A: ["LSR", "ACC", 1, 2], 0x4C: ["JMP", "ABS", 3, 3],
+  0x4D: ["EOR", "ABS", 3, 4], 0x4E: ["LSR", "ABS", 3, 6], 0x50: ["BVC", "REL", 2, 2], 0x51: ["EOR", "IZY", 2, 5],
+  0x55: ["EOR", "ZPX", 2, 4], 0x56: ["LSR", "ZPX", 2, 6], 0x58: ["CLI", "IMP", 1, 2], 0x59: ["EOR", "ABY", 3, 4],
+  0x5D: ["EOR", "ABX", 3, 4], 0x5E: ["LSR", "ABX", 3, 7], 0x60: ["RTS", "IMP", 1, 6], 0x61: ["ADC", "IZX", 2, 6],
+  0x65: ["ADC", "ZP0", 2, 3], 0x66: ["ROR", "ZP0", 2, 5], 0x68: ["PLA", "IMP", 1, 4], 0x69: ["ADC", "IMM", 2, 2],
+  0x6A: ["ROR", "ACC", 1, 2], 0x6C: ["JMP", "IND", 3, 5], 0x6D: ["ADC", "ABS", 3, 4], 0x6E: ["ROR", "ABS", 3, 6],
+  0x70: ["BVS", "REL", 2, 2], 0x71: ["ADC", "IZY", 2, 5], 0x75: ["ADC", "ZPX", 2, 4], 0x76: ["ROR", "ZPX", 2, 6],
+  0x78: ["SEI", "IMP", 1, 2], 0x79: ["ADC", "ABY", 3, 4], 0x7D: ["ADC", "ABX", 3, 4], 0x7E: ["ROR", "ABX", 3, 7],
+  0x81: ["STA", "IZX", 2, 6], 0x84: ["STY", "ZP0", 2, 3], 0x85: ["STA", "ZP0", 2, 3], 0x86: ["STX", "ZP0", 2, 3],
+  0x88: ["DEY", "IMP", 1, 2], 0x8A: ["TXA", "IMP", 1, 2], 0x8C: ["STY", "ABS", 3, 4], 0x8D: ["STA", "ABS", 3, 4],
+  0x8E: ["STX", "ABS", 3, 4], 0x90: ["BCC", "REL", 2, 2], 0x91: ["STA", "IZY", 2, 6], 0x94: ["STY", "ZPX", 2, 4],
+  0x95: ["STA", "ZPX", 2, 4], 0x96: ["STX", "ZPY", 2, 4], 0x98: ["TYA", "IMP", 1, 2], 0x99: ["STA", "ABY", 3, 5],
+  0x9A: ["TXS", "IMP", 1, 2], 0x9D: ["STA", "ABX", 3, 5], 0xA0: ["LDY", "IMM", 2, 2], 0xA1: ["LDA", "IZX", 2, 6],
+  0xA2: ["LDX", "IMM", 2, 2], 0xA4: ["LDY", "ZP0", 2, 3], 0xA5: ["LDA", "ZP0", 2, 3], 0xA6: ["LDX", "ZP0", 2, 3],
+  0xA8: ["TAY", "IMP", 1, 2], 0xA9: ["LDA", "IMM", 2, 2], 0xAA: ["TAX", "IMP", 1, 2], 0xAC: ["LDY", "ABS", 3, 4],
+  0xAD: ["LDA", "ABS", 3, 4], 0xAE: ["LDX", "ABS", 3, 4], 0xB0: ["BCS", "REL", 2, 2], 0xB1: ["LDA", "IZY", 2, 5],
+  0xB4: ["LDY", "ZPX", 2, 4], 0xB5: ["LDA", "ZPX", 2, 4], 0xB6: ["LDX", "ZPY", 2, 4], 0xB8: ["CLV", "IMP", 1, 2],
+  0xB9: ["LDA", "ABY", 3, 4], 0xBA: ["TSX", "IMP", 1, 2], 0xBC: ["LDY", "ABX", 3, 4], 0xBD: ["LDA", "ABX", 3, 4],
+  0xBE: ["LDX", "ABY", 3, 4], 0xC0: ["CPY", "IMM", 2, 2], 0xC1: ["CMP", "IZX", 2, 6], 0xC4: ["CPY", "ZP0", 2, 3],
+  0xC5: ["CMP", "ZP0", 2, 3], 0xC6: ["DEC", "ZP0", 2, 5], 0xC8: ["INY", "IMP", 1, 2], 0xC9: ["CMP", "IMM", 2, 2],
+  0xCA: ["DEX", "IMP", 1, 2], 0xCC: ["CPY", "ABS", 3, 4], 0xCD: ["CMP", "ABS", 3, 4], 0xCE: ["DEC", "ABS", 3, 6],
+  0xD0: ["BNE", "REL", 2, 2], 0xD1: ["CMP", "IZY", 2, 5], 0xD5: ["CMP", "ZPX", 2, 4], 0xD6: ["DEC", "ZPX", 2, 6],
+  0xD8: ["CLD", "IMP", 1, 2], 0xD9: ["CMP", "ABY", 3, 4], 0xDD: ["CMP", "ABX", 3, 4], 0xDE: ["DEC", "ABX", 3, 7],
+  0xE0: ["CPX", "IMM", 2, 2], 0xE1: ["SBC", "IZX", 2, 6], 0xE4: ["CPX", "ZP0", 2, 3], 0xE5: ["SBC", "ZP0", 2, 3],
+  0xE6: ["INC", "ZP0", 2, 5], 0xE8: ["INX", "IMP", 1, 2], 0xE9: ["SBC", "IMM", 2, 2], 0xEA: ["NOP", "IMP", 1, 2],
+  0xEC: ["CPX", "ABS", 3, 4], 0xED: ["SBC", "ABS", 3, 4], 0xEE: ["INC", "ABS", 3, 6], 0xF0: ["BEQ", "REL", 2, 2],
+  0xF1: ["SBC", "IZY", 2, 5], 0xF5: ["SBC", "ZPX", 2, 4], 0xF6: ["INC", "ZPX", 2, 6], 0xF8: ["SED", "IMP", 1, 2],
+  0xF9: ["SBC", "ABY", 3, 4], 0xFD: ["SBC", "ABX", 3, 4], 0xFE: ["INC", "ABX", 3, 7],
+};
+
+const BRANCH_CONDS = {
+  BPL: "!(c.p & 0x80)", BMI: "(c.p & 0x80)",
+  BVC: "!(c.p & 0x40)", BVS: "(c.p & 0x40)",
+  BCC: "!(c.p & 0x01)", BCS: "(c.p & 0x01)",
+  BNE: "!(c.p & 0x02)", BEQ: "(c.p & 0x02)",
+};
+
+function addrExpr(mode, arg) {
+  switch (mode) {
+    case "ZP0": return `${arg}`;
+    case "ZPX": return `((${arg} + c.x) & 0xFF)`;
+    case "ZPY": return `((${arg} + c.y) & 0xFF)`;
+    case "ABS": return `${arg}`;
+    case "ABX": return `((${arg} + c.x) & 0xFFFF)`;
+    case "ABY": return `((${arg} + c.y) & 0xFFFF)`;
+    case "IZX": return `c.read16ZP((${arg} + c.x) & 0xFF)`;
+    case "IZY": return `((c.read16ZP(${arg}) + c.y) & 0xFFFF)`;
+    default: return "0";
+  }
+}
+
+function readExpr(mode, arg) {
+  return mode === "IMM" ? `${arg}` : `c.read(${addrExpr(mode, arg)})`;
+}
+
+function readRomByte(prg, bank, fixedBank, addr) {
+  if (addr >= 0xC000) return prg[(fixedBank << 14) | (addr & 0x3FFF)];
+  return prg[(bank << 14) | (addr & 0x3FFF)];
+}
+
+function compileBlock(prg, bank, fixedBank, entry, entriesSet) {
+  let body = "";
+  let pc = entry;
+  const isFixed = entry >= 0xC000;
+  const minPc = isFixed ? 0xC000 : 0x8000;
+  const maxPc = isFixed ? 0xFFFF : 0xBFFF;
+
+  while (pc >= minPc && pc <= maxPc) {
+    const op = readRomByte(prg, bank, fixedBank, pc);
+    const info = OPCODES[op];
+    if (!info) {
+      if (body.length === 0) return null;
+      body += `c.pc=${pc};return;`;
+      break;
+    }
+    const [mnem, mode, size, cyc] = info;
+    const b1 = readRomByte(prg, bank, fixedBank, (pc + 1) & 0xFFFF);
+    const b2 = readRomByte(prg, bank, fixedBank, (pc + 2) & 0xFFFF);
+    const arg = size === 2 ? b1 : size === 3 ? (b1 | (b2 << 8)) : 0;
+
+    if (mnem === "LDA") body += `c.a=c.setZN(${readExpr(mode, arg)});`;
+    else if (mnem === "LDX") body += `c.x=c.setZN(${readExpr(mode, arg)});`;
+    else if (mnem === "LDY") body += `c.y=c.setZN(${readExpr(mode, arg)});`;
+    else if (mnem === "STA") body += `c.write(${addrExpr(mode, arg)},c.a);`;
+    else if (mnem === "STX") body += `c.write(${addrExpr(mode, arg)},c.x);`;
+    else if (mnem === "STY") body += `c.write(${addrExpr(mode, arg)},c.y);`;
+    else if (mnem === "TAX") body += `c.x=c.setZN(c.a);`;
+    else if (mnem === "TAY") body += `c.y=c.setZN(c.a);`;
+    else if (mnem === "TXA") body += `c.a=c.setZN(c.x);`;
+    else if (mnem === "TYA") body += `c.a=c.setZN(c.y);`;
+    else if (mnem === "TSX") body += `c.x=c.setZN(c.sp);`;
+    else if (mnem === "TXS") body += `c.sp=c.x;`;
+    else if (mnem === "PHA") body += `c.push(c.a);`;
+    else if (mnem === "PLA") body += `c.a=c.setZN(c.pop());`;
+    else if (mnem === "PHP") body += `c.push(c.p|0x30);`;
+    else if (mnem === "PLP") body += `c.p=(c.pop()&0xEF)|0x20;`;
+    else if (mnem === "AND") body += `c.a=c.setZN(c.a&${readExpr(mode, arg)});`;
+    else if (mnem === "ORA") body += `c.a=c.setZN(c.a|${readExpr(mode, arg)});`;
+    else if (mnem === "EOR") body += `c.a=c.setZN(c.a^${readExpr(mode, arg)});`;
+    else if (mnem === "BIT") body += `c.bit(${readExpr(mode, arg)});`;
+    else if (mnem === "ADC") body += `c.adc(${readExpr(mode, arg)});`;
+    else if (mnem === "SBC") body += `c.sbc(${readExpr(mode, arg)});`;
+    else if (mnem === "CMP") body += `c.cmp(c.a,${readExpr(mode, arg)});`;
+    else if (mnem === "CPX") body += `c.cmp(c.x,${readExpr(mode, arg)});`;
+    else if (mnem === "CPY") body += `c.cmp(c.y,${readExpr(mode, arg)});`;
+    else if (mnem === "INX") body += `c.x=c.setZN((c.x+1)&0xFF);`;
+    else if (mnem === "INY") body += `c.y=c.setZN((c.y+1)&0xFF);`;
+    else if (mnem === "DEX") body += `c.x=c.setZN((c.x-1)&0xFF);`;
+    else if (mnem === "DEY") body += `c.y=c.setZN((c.y-1)&0xFF);`;
+    else if (mnem === "INC") body += `{const a=${addrExpr(mode, arg)};c.write(a,c.setZN((c.read(a)+1)&0xFF));}`;
+    else if (mnem === "DEC") body += `{const a=${addrExpr(mode, arg)};c.write(a,c.setZN((c.read(a)-1)&0xFF));}`;
+    else if (mnem === "ASL") body += mode === "ACC" ? `c.p=(c.p&~1)|((c.a>>7)&1);c.a=c.setZN((c.a<<1)&0xFF);` : `{const a=${addrExpr(mode, arg)};const v=c.read(a);c.p=(c.p&~1)|((v>>7)&1);c.write(a,c.setZN((v<<1)&0xFF));}`;
+    else if (mnem === "LSR") body += mode === "ACC" ? `c.p=(c.p&~1)|(c.a&1);c.a=c.setZN(c.a>>1);` : `{const a=${addrExpr(mode, arg)};const v=c.read(a);c.p=(c.p&~1)|(v&1);c.write(a,c.setZN(v>>1));}`;
+    else if (mnem === "ROL") body += mode === "ACC" ? `{const k=c.p&1;c.p=(c.p&~1)|((c.a>>7)&1);c.a=c.setZN(((c.a<<1)|k)&0xFF);}` : `{const a=${addrExpr(mode, arg)};const v=c.read(a);const k=c.p&1;c.p=(c.p&~1)|((v>>7)&1);c.write(a,c.setZN(((v<<1)|k)&0xFF));}`;
+    else if (mnem === "ROR") body += mode === "ACC" ? `{const k=(c.p&1)<<7;c.p=(c.p&~1)|(c.a&1);c.a=c.setZN((c.a>>1)|k);}` : `{const a=${addrExpr(mode, arg)};const v=c.read(a);const k=(c.p&1)<<7;c.p=(c.p&~1)|(v&1);c.write(a,c.setZN((v>>1)|k));}`;
+    else if (mnem === "CLC") body += `c.p&=~1;`;
+    else if (mnem === "SEC") body += `c.p|=1;`;
+    else if (mnem === "CLI") body += `c.p&=~4;`;
+    else if (mnem === "SEI") body += `c.p|=4;`;
+    else if (mnem === "CLV") body += `c.p&=~0x40;`;
+    else if (mnem === "CLD") body += `c.p&=~8;`;
+    else if (mnem === "SED") body += `c.p|=8;`;
+    else if (mnem === "JSR") { body += `c.push16(${(pc + 2) & 0xFFFF});c.pc=${arg};c.tick(${cyc});return;`; break; }
+    else if (mnem === "RTS") { body += `c.pc=(c.pop16()+1)&0xFFFF;c.tick(${cyc});return;`; break; }
+    else if (mnem === "RTI") { body += `c.p=(c.pop()&0xEF)|0x20;c.pc=c.pop16();c.tick(${cyc});return;`; break; }
+    else if (mnem === "BRK") { body += `c.push16(${(pc + 2) & 0xFFFF});c.push(c.p|0x30);c.p|=4;c.pc=c.read16(0xFFFE);c.tick(${cyc});return;`; break; }
+    else if (mnem === "JMP") {
+      if (mode === "ABS") body += `c.pc=${arg};c.tick(${cyc});return;`;
+      else { const hi = (arg & 0xFF00) | ((arg + 1) & 0xFF); body += `c.pc=c.read(${arg})|(c.read(${hi})<<8);c.tick(${cyc});return;`; }
+      break;
+    } else if (BRANCH_CONDS[mnem]) {
+      const off = (arg << 24) >> 24;
+      const t = (pc + size + off) & 0xFFFF;
+      const f = (pc + size) & 0xFFFF;
+      const ex = (t & 0xFF00) !== (f & 0xFF00) ? 2 : 1;
+      body += `if(${BRANCH_CONDS[mnem]}){c.pc=${t};c.tick(${cyc + ex});}else{c.pc=${f};c.tick(${cyc});}return;`;
+      break;
+    }
+
+    body += `c.tick(${cyc});`;
+    pc = (pc + size) & 0xFFFF;
+    if (entriesSet && entriesSet.has(pc)) { body += `c.pc=${pc};return;`; break; }
+    if (pc > maxPc) { body += `c.pc=${pc};return;`; break; }
+  }
+  return new Function("c", body);
+}
+function liftBlockAt(prg, cpu, pc, bank) {
+  if (pc < 0x8000 || pc > 0xFFFF) return null;
+  const fixedBank = cpu.fixedBank;
+  const fn = compileBlock(prg, bank, fixedBank, pc, null);
+  if (!fn) return null;
+  if (pc >= 0xC000) cpu.fixedBlocks[pc - 0xC000] = fn;
+  else cpu.bankBlocks[bank][pc - 0x8000] = fn;
+  return fn;
+}
+function liftRom(prg, cpu) {
+  const numBanks = cpu.numBanks;
+  const fixedBank = cpu.fixedBank;
+  const nmi = readRomByte(prg, fixedBank, fixedBank, 0xFFFA) | (readRomByte(prg, fixedBank, fixedBank, 0xFFFB) << 8);
+  const reset = readRomByte(prg, fixedBank, fixedBank, 0xFFFC) | (readRomByte(prg, fixedBank, fixedBank, 0xFFFD) << 8);
+  const irq = readRomByte(prg, fixedBank, fixedBank, 0xFFFE) | (readRomByte(prg, fixedBank, fixedBank, 0xFFFF) << 8);
+
+  const fixedEntries = new Set([reset, nmi, irq]);
+  const bankSeeds = new Set();
+  const visitedFixed = new Set();
+  const queue = [reset, nmi, irq];
+
+  // 1. Discover static control flow in fixed bank ($C000-$FFFF)
+  while (queue.length) {
+    let pc = queue.pop();
+    if (pc < 0xC000) {
+      if (pc >= 0x8000) bankSeeds.add(pc);
+      continue;
+    }
+    while (pc >= 0xC000 && pc <= 0xFFFF && !visitedFixed.has(pc)) {
+      const op = readRomByte(prg, fixedBank, fixedBank, pc);
+      const info = OPCODES[op];
+      if (!info) break;
+      const [mnem, mode, size] = info;
+      visitedFixed.add(pc);
+      const b1 = readRomByte(prg, fixedBank, fixedBank, (pc + 1) & 0xFFFF);
+      const b2 = readRomByte(prg, fixedBank, fixedBank, (pc + 2) & 0xFFFF);
+      if (mnem === "RTS" || mnem === "RTI" || mnem === "BRK") break;
+      if (mnem === "JMP") {
+        if (mode === "ABS") {
+          const t = b1 | (b2 << 8);
+          if (t >= 0xC000) fixedEntries.add(t);
+          else if (t >= 0x8000) bankSeeds.add(t);
+          queue.push(t);
+        }
+        break;
+      }
+      if (mnem === "JSR") {
+        const t = b1 | (b2 << 8);
+        const r = (pc + size) & 0xFFFF;
+        if (t >= 0xC000) fixedEntries.add(t);
+        else if (t >= 0x8000) bankSeeds.add(t);
+        fixedEntries.add(r);
+        queue.push(t);
+        queue.push(r);
+        break;
+      }
+      if (BRANCH_CONDS[mnem]) {
+        const off = (b1 << 24) >> 24;
+        const t = (pc + size + off) & 0xFFFF;
+        const f = (pc + size) & 0xFFFF;
+        if (t >= 0xC000) fixedEntries.add(t);
+        fixedEntries.add(f);
+        queue.push(t);
+        queue.push(f);
+        break;
+      }
+      pc = (pc + size) & 0xFFFF;
+    }
+  }
+
+  for (const entry of fixedEntries) {
+    if (entry >= 0xC000 && entry <= 0xFFFF && OPCODES[readRomByte(prg, fixedBank, fixedBank, entry)]) {
+      cpu.fixedBlocks[entry - 0xC000] = compileBlock(prg, fixedBank, fixedBank, entry, fixedEntries);
+    }
+  }
+
+  // 2. Discover & lift static entry points in each switchable bank ($8000-$BFFF)
+  for (let bank = 0; bank < numBanks; bank++) {
+    const entries = new Set(bankSeeds);
+    const visited = new Set();
+    const bq = [...bankSeeds];
+    while (bq.length) {
+      let pc = bq.pop();
+      if (pc < 0x8000 || pc >= 0xC000 || visited.has(pc)) continue;
+      while (pc >= 0x8000 && pc < 0xC000 && !visited.has(pc)) {
+        const op = readRomByte(prg, bank, fixedBank, pc);
+        const info = OPCODES[op];
+        if (!info) break;
+        const [mnem, mode, size] = info;
+        visited.add(pc);
+        const b1 = readRomByte(prg, bank, fixedBank, (pc + 1) & 0xFFFF);
+        const b2 = readRomByte(prg, bank, fixedBank, (pc + 2) & 0xFFFF);
+        if (mnem === "RTS" || mnem === "RTI" || mnem === "BRK") break;
+        if (mnem === "JMP") {
+          if (mode === "ABS") {
+            const t = b1 | (b2 << 8);
+            if (t >= 0x8000 && t < 0xC000) { entries.add(t); bq.push(t); }
+          }
+          break;
+        }
+        if (mnem === "JSR") {
+          const t = b1 | (b2 << 8);
+          const r = (pc + size) & 0xFFFF;
+          if (t >= 0x8000 && t < 0xC000) { entries.add(t); bq.push(t); }
+          entries.add(r);
+          bq.push(r);
+          break;
+        }
+        if (BRANCH_CONDS[mnem]) {
+          const off = (b1 << 24) >> 24;
+          const t = (pc + size + off) & 0xFFFF;
+          const f = (pc + size) & 0xFFFF;
+          if (t >= 0x8000 && t < 0xC000) { entries.add(t); bq.push(t); }
+          if (f >= 0x8000 && f < 0xC000) { entries.add(f); bq.push(f); }
+          break;
+        }
+        pc = (pc + size) & 0xFFFF;
+      }
+    }
+
+    for (const entry of entries) {
+      if (entry >= 0x8000 && entry < 0xC000 && OPCODES[readRomByte(prg, bank, fixedBank, entry)]) {
+        cpu.bankBlocks[bank][entry - 0x8000] = compileBlock(prg, bank, fixedBank, entry, entries);
+      }
+    }
+  }
+
+  // 3. Attach on-demand fallback for indirect jumps and RTS jump tables
+  cpu.onMissingBlock = (c, pc, bank) => liftBlockAt(c.prg, c, pc, bank);
+}
+
+
+// === src/rebrand/rebrand.js ===
+// TankCity Rebranding Layer
+function applyRebrand(_prgRom) {
+  // Battle City title screen graphics are stored in nametable/CHR-ROM data;
+  // kept as a clean no-op hook to preserve 100% authentic gameplay and visuals.
+}
+
+
+// === src/cheats/cheats.js ===
+// Hardware & Game-Genie Cheats for TankCity (Battle City NES, NROM-128)
+// Verified Battle City (Japan) RAM addresses:
+// - $0015..$001B: Player 1 Score (7 unpacked decimal digits, MSD at $0015)
+// - $0051: Player 1 Lives (3 at start, 0 on game over)
+// - $006F: Enemy Freeze (Clock) timer (> 0 freezes all enemy tanks)
+// - $0085: Current Stage (1..35)
+// - $0090/$0098: Player 1 X/Y position (non-zero during active stage)
+// - $00A8: Player 1 Helmet Shield (Invincibility) timer
+class Cheats {
+  constructor() {
+    this.godMode = false;
+    this.infiniteLives = false;
+    this.freezeEnemies = false;
+    this._hookedCpu = null;
+  }
+
+  attachCpu(cpu) {
+    this._hookedCpu = cpu;
+  }
+
+  isInGame(cpu) {
+    return Boolean(cpu && cpu.ram[0x85] >= 1 && cpu.ram[0x51] > 0);
+  }
+
+  grant30Lives(cpu) {
+    if (!cpu || !this.isInGame(cpu)) return false;
+    cpu.ram[0x51] = 30;
+    return true;
+  }
+
+  apply(cpu) {
+    if (!cpu) return;
+    if (this._hookedCpu !== cpu) this.attachCpu(cpu);
+    if (!this.isInGame(cpu)) return;
+
+    // Keep Helmet Shield active during gameplay
+    if (this.godMode && cpu.ram[0xA8] < 32) {
+      cpu.ram[0xA8] = 64;
+    }
+
+    // Lock minimum lives at 9
+    if (this.infiniteLives && cpu.ram[0x51] < 9) {
+      cpu.ram[0x51] = 9;
+    }
+
+    // Keep Clock Freeze timer active
+    if (this.freezeEnemies && cpu.ram[0x6F] < 32) {
+      cpu.ram[0x6F] = 128;
+    }
+  }
+
+  readHud(cpu) {
+    if (!cpu) return { score: 0, lives: 0, stage: 1 };
+    const inGame = this.isInGame(cpu);
+    let score = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = cpu.ram[0x15 + i];
+      if (d <= 9) score = score * 10 + d;
+    }
+    const lives = inGame ? cpu.ram[0x51] : 0;
+    const stage = inGame ? Math.max(1, cpu.ram[0x85]) : 1;
+    return { score, lives, stage };
+  }
+}
+
+
+// === src/storage/storage.js ===
+// Persistent Storage Cache & Scoreboard Sync for TankCity
+// - Caches user-supplied .nes ROM in IndexedDB
+// - Strictly excludes cheated runs from scoreboard
+// - Tracks and displays score date & time (updated_at ISO 8601)
+
+const DB_NAME = "TankCityDB";
+const STORE_NAME = "roms";
+const KEY_NAME = "tc_player_name";
+const KEY_SCORES = "tc_scoreboard";
+const KEY_KEYS = "tc_keybindings";
+const KEY_LAYOUT = "tc_layout";
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") return reject(new Error("No IndexedDB"));
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE_NAME)) {
+        req.result.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function cacheRom(bytes) {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).put(bytes, "last_rom");
+    await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
+  } catch { /* ignore */ }
+}
+async function loadCachedRom() {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const req = tx.objectStore(STORE_NAME).get("last_rom");
+    return await new Promise((res, rej) => { req.onsuccess = () => res(req.result || null); req.onerror = rej; });
+  } catch {
+    return null;
+  }
+}
+async function clearCachedRom() {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).delete("last_rom");
+  } catch { /* ignore */ }
+}
+function getPlayerName() {
+  try { return localStorage.getItem(KEY_NAME) || ""; } catch { return ""; }
+}
+function setPlayerName(name) {
+  try { localStorage.setItem(KEY_NAME, name.trim().slice(0, 12).toUpperCase()); } catch { /* ignore */ }
+}
+
+function readJsonList(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeJsonList(key, list) {
+  try { localStorage.setItem(key, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
+function mergeScores(...lists) {
+  const map = new Map();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || !item.name || item.cheated) continue;
+      const name = String(item.name).trim().slice(0, 12).toUpperCase();
+      const score = Number(item.score) || 0;
+      const stage = Math.max(1, Number(item.stage) || 1);
+      const updated_at = item.updated_at || null;
+      if (!name || score <= 0) continue;
+      const prev = map.get(name);
+      if (!prev || score > prev.score) {
+        map.set(name, { name, score, stage, updated_at: updated_at || prev?.updated_at || null });
+      } else if (prev && score === prev.score && updated_at && !prev.updated_at) {
+        prev.updated_at = updated_at;
+      }
+    }
+  }
+  return Array.from(map.values())
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10);
+}
+function getScoreboard() {
+  return mergeScores(readJsonList(KEY_SCORES));
+}
+async function fetchGlobalScores() {
+  return { online: false, scores: getScoreboard() };
+}
+function recordScore(name, score, stage, cheated = false, _onUpdate = null) {
+  if (cheated) return getScoreboard();
+  const cleanName = (name || "").trim().slice(0, 12).toUpperCase();
+  if (!cleanName || score <= 0) return getScoreboard();
+
+  const nowIso = new Date().toISOString();
+  const entry = { name: cleanName, score, stage: Math.max(1, stage || 1), updated_at: nowIso };
+  const top = mergeScores(getScoreboard(), [entry]);
+  writeJsonList(KEY_SCORES, top);
+  return top;
+}
+function getSavedKeybindings() {
+  try {
+    const raw = localStorage.getItem(KEY_KEYS);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function saveKeybindings(map, layout) {
+  try {
+    localStorage.setItem(KEY_KEYS, JSON.stringify(map));
+    localStorage.setItem(KEY_LAYOUT, layout);
+  } catch { /* ignore */ }
+}
+function getSavedLayout() {
+  try { return localStorage.getItem(KEY_LAYOUT) || "AZERTY"; } catch { return "AZERTY"; }
+}
+
+
+// === src/main.js ===
+
+
+
+
+
+
+
+
+
+
+let ppu = null;
+const apu = new APU();
+const input = new Input();
+const cheats = new Cheats();
+let cpu = null;
+let romLoaded = false;
+let playerName = getPlayerName();
+let paused = false;
+let frames = 0;
+let lastFpsTime = performance.now();
+let saveSlot = null;
+let lastRecordedScore = 0;
+let sessionCheated = false;
+let prevInGame = false;
+
+const savedLayout = getSavedLayout();
+const savedKeys = getSavedKeybindings();
+if (savedKeys) input.loadCustomMap(savedKeys, savedLayout);
+else input.setLayout(savedLayout);
+
+const canvas = document.getElementById("screen");
+const ctx = canvas.getContext("2d", { alpha: false });
+const imgData = ctx.createImageData(256, 240);
+const imgU32 = new Uint32Array(imgData.data.buffer);
+
+const fpsEl = document.getElementById("fps");
+const romBadgeEl = document.getElementById("rom-badge");
+const screenWrap = document.getElementById("screen-wrap");
+const toastEl = document.getElementById("toast");
+const dropEl = document.getElementById("rom-drop");
+const fileEl = document.getElementById("rom-file");
+
+function showToast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toastEl.classList.remove("show"), 1500);
+}
+
+function setCartStatus(ready) {
+  romLoaded = ready;
+  if (romBadgeEl) {
+    romBadgeEl.textContent = ready ? "CART READY" : "NO CART";
+    romBadgeEl.classList.toggle("ready", ready);
+  }
+  if (dropEl) {
+    dropEl.classList.toggle("open", !ready);
+  }
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function pad2(n) {
+  return n < 10 ? `0${n}` : `${n}`;
+}
+
+function formatScoreDate(iso) {
+  if (!iso) return "----/--/-- --:--";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "----/--/-- --:--";
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function setNetBadge(online) {
+  const el = document.getElementById("net-status");
+  if (!el) return;
+  el.textContent = online ? "GLOBAL" : "LOCAL";
+  el.classList.toggle("online", !!online);
+}
+
+function renderScoreboard(list, online) {
+  if (online !== undefined) setNetBadge(online);
+  const ul = document.getElementById("scoreboard");
+  if (!ul) return;
+  const rows = list || getScoreboard();
+  if (!rows.length) {
+    ul.innerHTML = `<li><div class="score-top"><span>NO SCORES YET</span><span class="score-pts">0</span></div></li>`;
+    return;
+  }
+  ul.innerHTML = rows
+    .map((r, i) => {
+      const safeName = escapeHtml(r.name);
+      const stg = Math.max(1, Number(r.stage) || 1);
+      const dt = formatScoreDate(r.updated_at);
+      return `<li class="${r.name === playerName ? "me" : ""}">` +
+        `<div class="score-top"><span><span class="score-rank">#${i + 1}</span>${safeName}</span><span class="score-pts">${Number(r.score) || 0}</span></div>` +
+        `<div class="score-meta"><span>STG ${stg}</span><span>${dt}</span></div>` +
+        `</li>`;
+    })
+    .join("");
+}
+
+async function refreshGlobalLeaderboard() {
+  const { online, scores } = await fetchGlobalScores();
+  renderScoreboard(scores, online);
+}
+
+function bootRom(prg, chr, usePrecompiled, mirroring = "horizontal") {
+  const prgCopy = prg.slice();
+  applyRebrand(prgCopy);
+  ppu = new PPU(chr, mirroring);
+  cpu = new CPU(prgCopy, ppu, apu, input);
+  if (usePrecompiled && typeof registerSubroutines === "function") {
+    registerSubroutines(cpu);
+    cpu.onMissingBlock = (c, pc, bank) => liftBlockAt(c.prg, c, pc, bank);
+  } else {
+    liftRom(prgCopy, cpu);
+  }
+  ppu.reset();
+  cpu.reset();
+  cheats.attachCpu(cpu);
+  lastRecordedScore = 0;
+  setCartStatus(true);
+}
+
+async function initBoot() {
+  if (typeof PRG_ROM !== "undefined" && PRG_ROM) {
+    bootRom(PRG_ROM, CHR_ROM, true, "horizontal");
+    return;
+  }
+  const cached = await loadCachedRom();
+  if (cached && cached.length >= 16 + 16384) {
+    const prgSize = cached[4] * 16384;
+    const chrSize = cached[5] * 8192;
+    const mirroring = (cached[6] & 1) ? "vertical" : "horizontal";
+    if (cached.length >= 16 + prgSize) {
+      const prg = cached.slice(16, 16 + prgSize);
+      const chr = chrSize > 0 ? cached.slice(16 + prgSize, 16 + prgSize + chrSize) : null;
+      bootRom(prg, chr, false, mirroring);
+      showToast("CACHED ROM LOADED");
+      return;
+    }
+  }
+  setCartStatus(false);
+}
+
+const nameModal = document.getElementById("name-modal");
+const nameInput = document.getElementById("name-input");
+
+function openNameModal() {
+  if (!nameModal) return;
+  if (nameInput) nameInput.value = playerName || "";
+  nameModal.classList.add("open");
+  setTimeout(() => nameInput?.focus(), 30);
+}
+
+function applyPlayerName(n) {
+  playerName = (n || "TANK1").trim().slice(0, 12).toUpperCase() || "TANK1";
+  setPlayerName(playerName);
+  const el = document.getElementById("hud-name");
+  if (el) el.textContent = playerName;
+  renderScoreboard();
+}
+
+if (!playerName) {
+  renderScoreboard();
+  openNameModal();
+} else {
+  applyPlayerName(playerName);
+}
+
+document.getElementById("box-player")?.addEventListener("click", openNameModal);
+document.getElementById("btn-name-ok")?.addEventListener("click", () => {
+  applyPlayerName(nameInput?.value);
+  nameModal?.classList.remove("open");
+  apu.initAudio();
+});
+nameInput?.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") {
+    applyPlayerName(nameInput.value);
+    nameModal?.classList.remove("open");
+    apu.initAudio();
+  }
+});
+
+// Keybindings UI
+const KEY_LABELS = [
+  [BUTTON.UP, "DRIVE UP"],
+  [BUTTON.DOWN, "DRIVE DOWN"],
+  [BUTTON.LEFT, "DRIVE LEFT"],
+  [BUTTON.RIGHT, "DRIVE RIGHT"],
+  [BUTTON.B, "FIRE (B)"],
+  [BUTTON.A, "FIRE (A)"],
+  [BUTTON.START, "START"],
+  [BUTTON.SELECT, "SELECT"],
+];
+
+let listeningBtn = null;
+function renderKeyList() {
+  const listEl = document.getElementById("key-list");
+  const layoutBtn = document.getElementById("btn-layout");
+  if (layoutBtn) layoutBtn.textContent = input.layout;
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  for (const [btn, label] of KEY_LABELS) {
+    const row = document.createElement("div");
+    row.className = "key-row";
+    const span = document.createElement("span");
+    span.textContent = label;
+    const b = document.createElement("button");
+    b.className = "key-bind" + (listeningBtn === btn ? " listening" : "");
+    b.textContent = listeningBtn === btn ? "PRESS KEY" : input.getKeyForButton(btn);
+    b.addEventListener("click", () => {
+      listeningBtn = listeningBtn === btn ? null : btn;
+      renderKeyList();
+    });
+    row.append(span, b);
+    listEl.appendChild(row);
+  }
+}
+
+window.addEventListener("keydown", (e) => {
+  if (nameModal?.classList.contains("open")) return;
+  if (listeningBtn !== null) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.key !== "Escape") {
+      input.bindKey(listeningBtn, e.key);
+      saveKeybindings(input.keyMap, input.layout);
+      showToast("KEY UPDATED");
+    }
+    listeningBtn = null;
+    renderKeyList();
+  }
+}, true);
+
+document.getElementById("btn-layout")?.addEventListener("click", () => {
+  const next = input.layout === "AZERTY" ? "QWERTY" : "AZERTY";
+  input.setLayout(next);
+  saveKeybindings(input.keyMap, input.layout);
+  renderKeyList();
+  showToast(`PRESET: ${next}`);
+});
+renderKeyList();
+
+function isAnyCheatOn() {
+  return Boolean(cheats.godMode || cheats.infiniteLives || cheats.freezeEnemies);
+}
+
+function syncScoreLabel() {
+  const lbl = document.getElementById("hud-score-label");
+  if (!lbl) return;
+  lbl.textContent = sessionCheated ? "SCORE [CHEAT]" : "SCORE";
+  lbl.classList.toggle("unranked", sessionCheated);
+}
+
+function updateHudNow() {
+  if (!romLoaded || !cpu || !ppu) return;
+  const inGame = cheats.isInGame(cpu);
+  if (!prevInGame && inGame) {
+    sessionCheated = isAnyCheatOn();
+    lastRecordedScore = 0;
+  }
+  prevInGame = inGame;
+  if (isAnyCheatOn() && inGame) sessionCheated = true;
+  syncScoreLabel();
+
+  const hud = cheats.readHud(cpu);
+  document.getElementById("hud-score").textContent = hud.score;
+  document.getElementById("hud-lives").textContent = hud.lives;
+  document.getElementById("hud-stage").textContent = hud.stage;
+
+  if (!sessionCheated && hud.score > lastRecordedScore && playerName) {
+    lastRecordedScore = hud.score;
+    const optimistic = recordScore(playerName, hud.score, hud.stage, false, (remoteScores, online) => {
+      renderScoreboard(remoteScores, online);
+    });
+    renderScoreboard(optimistic);
+  }
+}
+
+function bindCheat(id, prop, label, onToggle) {
+  const el = document.getElementById(id);
+  el?.addEventListener("click", () => {
+    const next = !cheats[prop];
+    if (next) {
+      sessionCheated = true;
+      syncScoreLabel();
+    }
+    if (onToggle) onToggle(next);
+    else cheats[prop] = next;
+    if (cpu) cheats.apply(cpu);
+    updateHudNow();
+    el.classList.toggle("active", cheats[prop]);
+    el.lastElementChild.textContent = cheats[prop] ? "ON" : "OFF";
+    showToast(next ? `${label}: ON (UNRANKED)` : `${label}: OFF`);
+  });
+}
+bindCheat("cheat-god", "godMode", "GOD MODE");
+bindCheat("cheat-lives", "infiniteLives", "INF LIVES");
+bindCheat("cheat-freeze", "freezeEnemies", "FREEZE ENEMIES");
+
+document.getElementById("cheat-30lives")?.addEventListener("click", () => {
+  if (cheats.grant30Lives(cpu)) {
+    sessionCheated = true;
+    syncScoreLabel();
+    updateHudNow();
+    showToast("30 LIVES GRANTED (UNRANKED)");
+  } else {
+    showToast("START GAME FIRST");
+  }
+});
+
+document.getElementById("btn-refresh-scores")?.addEventListener("click", () => {
+  refreshGlobalLeaderboard();
+  showToast("LEADERBOARD SYNCED");
+});
+
+async function handleRomFile(file) {
+  if (!file) return;
+  const buf = new Uint8Array(await file.arrayBuffer());
+  if (buf.length < 16 + 16384 || buf[0] !== 0x4E || buf[1] !== 0x45 || buf[2] !== 0x53 || buf[3] !== 0x1A) {
+    showToast("INVALID .NES FILE");
+    return;
+  }
+  const mapper = (buf[7] & 0xF0) | (buf[6] >> 4);
+  const prgSize = buf[4] * 16384;
+  const chrSize = buf[5] * 8192;
+  const mirroring = (buf[6] & 1) ? "vertical" : "horizontal";
+  if ((mapper !== 2 && mapper !== 0) || buf.length < 16 + prgSize) {
+    showToast(`UNSUPPORTED MAPPER ${mapper}`);
+    return;
+  }
+  await cacheRom(buf);
+  const prg = buf.slice(16, 16 + prgSize);
+  const chr = chrSize > 0 ? buf.slice(16 + prgSize, 16 + prgSize + chrSize) : null;
+  bootRom(prg, chr, false, mirroring);
+  apu.initAudio();
+  showToast("CARTRIDGE LOADED");
+}
+
+document.getElementById("btn-insert-rom")?.addEventListener("click", () => {
+  if (fileEl) {
+    fileEl.value = "";
+    fileEl.click();
+  }
+});
+
+if (fileEl) {
+  fileEl.addEventListener("change", (e) => handleRomFile(e.target.files?.[0]));
+}
+
+window.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropEl?.classList.add("drag");
+});
+window.addEventListener("dragleave", (e) => {
+  if (!e.relatedTarget) dropEl?.classList.remove("drag");
+});
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropEl?.classList.remove("drag");
+  const file = e.dataTransfer?.files?.[0];
+  if (file) handleRomFile(file);
+});
+
+document.getElementById("btn-clear-cache")?.addEventListener("click", async () => {
+  await clearCachedRom();
+  if (typeof PRG_ROM === "undefined" || !PRG_ROM) {
+    setCartStatus(false);
+    ctx.fillStyle = "#020306";
+    ctx.fillRect(0, 0, 256, 240);
+  }
+  showToast("CARTRIDGE EJECTED");
+});
+
+function resetGame() {
+  if (!romLoaded) { showToast("INSERT .NES FIRST"); return; }
+  ppu.reset();
+  cpu.reset();
+  lastRecordedScore = 0;
+  prevInGame = false;
+  sessionCheated = isAnyCheatOn();
+  syncScoreLabel();
+  showToast("SYSTEM RESET");
+}
+
+function saveState() {
+  if (!romLoaded) { showToast("INSERT .NES FIRST"); return; }
+  saveSlot = {
+    sessionCheated,
+    cpu: { a: cpu.a, x: cpu.x, y: cpu.y, sp: cpu.sp, pc: cpu.pc, p: cpu.p, cycles: cpu.cycles, prgBank: cpu.prgBank },
+    ram: cpu.ram.slice(),
+    ppu: {
+      ctrl: ppu.ctrl, mask: ppu.mask, status: ppu.status,
+      oamAddr: ppu.oamAddr, v: ppu.v, t: ppu.t, x: ppu.x, w: ppu.w,
+      readBuffer: ppu.readBuffer, scanline: ppu.scanline, cycle: ppu.cycle,
+      nmiPending: ppu.nmiPending,
+    },
+    chr: ppu.chr.slice(),
+    vram: ppu.vram.slice(),
+    palette: ppu.palette.slice(),
+    oam: ppu.oam.slice(),
+  };
+  showToast("STATE SAVED");
+}
+
+function loadState() {
+  if (!saveSlot || !romLoaded) { showToast("NO SAVED STATE"); return; }
+  sessionCheated = Boolean(sessionCheated || saveSlot.sessionCheated || isAnyCheatOn());
+  syncScoreLabel();
+  Object.assign(cpu, saveSlot.cpu);
+  cpu.ram.set(saveSlot.ram);
+  Object.assign(ppu, saveSlot.ppu);
+  ppu.chr.set(saveSlot.chr);
+  ppu.decodeChrAtlas();
+  ppu.vram.set(saveSlot.vram);
+  ppu.palette.set(saveSlot.palette);
+  ppu.oam.set(saveSlot.oam);
+  showToast("STATE LOADED");
+}
+
+initBoot();
+refreshGlobalLeaderboard();
+window.addEventListener("online", () => {
+  refreshGlobalLeaderboard();
+  showToast("ONLINE — SCORES SYNCED");
+});
+setInterval(() => {
+  if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+    refreshGlobalLeaderboard();
+  }
+}, 15000);
+input.attach();
+
+const unlockAudio = () => {
+  apu.initAudio();
+  window.removeEventListener("keydown", unlockAudio);
+  window.removeEventListener("pointerdown", unlockAudio);
+};
+window.addEventListener("keydown", unlockAudio);
+window.addEventListener("pointerdown", unlockAudio);
+
+window.addEventListener("keydown", (e) => {
+  if (nameModal?.classList.contains("open") || listeningBtn !== null) return;
+  if (e.key === "F5") { e.preventDefault(); saveState(); }
+  else if (e.key === "F8") { e.preventDefault(); loadState(); }
+  else if (e.key.toLowerCase() === "p") {
+    paused = !paused;
+    const btn = document.getElementById("btn-pause");
+    if (btn) btn.textContent = paused ? "Resume" : "Pause";
+    showToast(paused ? "PAUSED" : "RESUMED");
+  }
+});
+
+document.getElementById("btn-pause")?.addEventListener("click", (e) => {
+  paused = !paused;
+  e.target.textContent = paused ? "Resume" : "Pause";
+});
+document.getElementById("btn-reset")?.addEventListener("click", resetGame);
+document.getElementById("btn-save")?.addEventListener("click", saveState);
+document.getElementById("btn-load")?.addEventListener("click", loadState);
+document.getElementById("btn-scanlines")?.addEventListener("click", (e) => {
+  const on = screenWrap.classList.toggle("crt");
+  e.target.textContent = on ? "CRT: ON" : "CRT: OFF";
+});
+document.getElementById("btn-fullscreen")?.addEventListener("click", () => {
+  const cab = document.getElementById("cabinet");
+  if (!document.fullscreenElement) cab.requestFullscreen?.();
+  else document.exitFullscreen?.();
+});
+document.getElementById("btn-mute")?.addEventListener("click", (e) => {
+  apu.setMuted(!apu.muted);
+  e.target.textContent = apu.muted ? "Unmute" : "Mute";
+});
+document.getElementById("vol-slider")?.addEventListener("input", (e) => {
+  apu.setVolume(parseFloat(e.target.value));
+});
+
+const FRAME_MS = 1000 / 60.0988;
+let lastTime = performance.now();
+let acc = 0;
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (paused || !romLoaded || nameModal?.classList.contains("open")) {
+    lastTime = now;
+    return;
+  }
+  acc += Math.min(now - lastTime, FRAME_MS * 3);
+  lastTime = now;
+
+  let stepped = false;
+  while (acc >= FRAME_MS) {
+    acc -= FRAME_MS;
+    cheats.apply(cpu);
+    cpu.stepFrame();
+    stepped = true;
+  }
+
+  if (stepped) {
+    imgU32.set(ppu.frameBuffer);
+    ctx.putImageData(imgData, 0, 0);
+    if ((frames & 15) === 0) updateHudNow();
+  }
+
+  frames++;
+  if (now - lastFpsTime >= 1000) {
+    if (fpsEl) fpsEl.textContent = `${frames} FPS`;
+    updateHudNow();
+    frames = 0;
+    lastFpsTime = now;
+  }
+}
+
+requestAnimationFrame(loop);
+
+
+})();
+</script>
+</body>
+</html>

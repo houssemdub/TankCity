@@ -1,0 +1,9 @@
+# Exclude copyrighted ROMs, local logs, & generated ROM-embedded builds
+*.nes
+*.zip
+__pycache__/
+*.pyc
+BattleCity (Japan)/
+TankCity/src/rom_data.js
+TankCity/src/cpu/recompiled.js
+TankCity/dist/
